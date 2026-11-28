@@ -8,7 +8,8 @@ SEUIL_CLASSES <- 20   # au-dela, la cible n'est pas consideree comme categoriell
 
 # Lit un fichier CSV/TXT ou Excel et renvoie un data.frame propre.
 lire_donnees <- function(chemin, nom = basename(chemin), sep = "\t", dec = ".",
-                         entete = TRUE, feuille = 1, colonnes_min = 2) {
+                         entete = TRUE, feuille = 1, colonnes_min = 2,
+                         lignes_min = 2) {
   if (is.null(chemin) || !file.exists(chemin)) {
     stop("Le fichier est introuvable.", call. = FALSE)
   }
@@ -53,7 +54,12 @@ lire_donnees <- function(chemin, nom = basename(chemin), sep = "\t", dec = ".",
     stop("Une seule colonne détectée : le séparateur choisi n'est probablement pas le bon.",
          call. = FALSE)
   }
-  if (nrow(d) < 2) stop("Le fichier contient moins de 2 lignes de données.", call. = FALSE)
+  # 2 lignes au moins pour apprendre ; 1 suffit pour un fichier de deploiement
+  if (nrow(d) < lignes_min) {
+    stop(if (lignes_min == 1) "Le fichier ne contient aucune ligne de données."
+         else paste0("Le fichier contient moins de ", lignes_min, " lignes de données."),
+         call. = FALSE)
+  }
   d
 }
 

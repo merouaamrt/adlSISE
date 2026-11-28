@@ -1,4 +1,7 @@
 #' @importFrom R6 R6Class
+#' @importFrom graphics abline legend lines plot points rug text
+#' @importFrom grDevices hcl.colors
+#' @importFrom utils modifyList
 NULL
 
 #' Predictive Linear Discriminant Analysis
@@ -30,6 +33,55 @@ NULL
 #'   variable selection, or `NULL` when no selection was done (read-only).
 #' @field confusion Confusion matrix (a `table`) of the observed classes
 #'   versus the classes predicted on the training data (read-only).
+#' @field eigenvalues Named numeric vector of the eigenvalues of
+#'   \eqn{W^{-1}B} (one per discriminant axis, at most
+#'   \eqn{\min(p, K - 1)}), where \eqn{B} is the between-class covariance
+#'   matrix. Divided by their sum, they give the share of the discriminating
+#'   power of each axis (read-only).
+#' @field coordinates Matrix of the coordinates of the training
+#'   observations on the discriminant axes (one row per observation, one
+#'   column per axis). The axes are scaled so that the within-class variance
+#'   on each axis is 1, as in `MASS::lda()` (read-only).
+#'
+#' @section Interpreting the results:
+#' * **Classification functions** (`$coefficients`, `$print()`). Each class
+#'   \eqn{k} has a linear score \eqn{a_{0k} + a_k^\top x}; an observation is
+#'   assigned to the class with the highest score. The constant includes the
+#'   log of the prior probability. Only differences between classes matter:
+#'   with two classes, the difference of the two columns is the contribution
+#'   of each variable to the log-odds of the second class. Coefficients
+#'   depend on the units of the variables. For a qualitative variable, each
+#'   dummy coefficient is the effect of that level compared with the
+#'   reference (first) level.
+#' * **Wilks' lambda** (`$wilks$lambda`) is the ratio
+#'   \eqn{\det(W) / \det(V)} of the within-class and total covariance
+#'   determinants. It lies between 0 and 1: the closer to 0, the better the
+#'   classes are separated.
+#' * **Rao's F** (`$wilks$F`, `df1`, `df2`, `p_value`) turns lambda into an
+#'   F statistic testing the null hypothesis that all class means are equal.
+#'   A small p-value means the variables, taken together, discriminate the
+#'   classes. The F is exact when there are 2 or 3 classes, or 1 or 2
+#'   variables, and approximate otherwise.
+#' * **Bartlett's chi-squared** (`$wilks$bartlett`) is a large-sample
+#'   alternative to Rao's F for the same hypothesis.
+#' * **Tests for each variable** (`$variable_tests`): `Wilks.L` is the Wilks'
+#'   lambda of the model without the variable, `Partial.L` the partial lambda
+#'   (lambda with / lambda without the variable; the smaller, the more the
+#'   variable adds), `F` and `p.value` test whether the variable improves the
+#'   discrimination **given all the other variables**. Two correlated
+#'   variables can each look useless in these partial tests.
+#' * **Variable selection** (`$selection_history`): each row is one step,
+#'   with the variable added (forward) or removed (backward), the Wilks'
+#'   lambda of the new model, the partial R-squared and the F test used by
+#'   the stopping rule.
+#' * **Confusion matrix** (`$confusion`): rows are the observed classes and
+#'   columns the predicted ones; the diagonal counts the correct predictions.
+#'   The error rate is 1 minus the trace divided by the number of
+#'   observations.
+#' * **Error rates**: the resubstitution error (on the training data,
+#'   shown by `$summary()`) is optimistic. `$cross_validate()` gives a more
+#'   honest estimate, as each observation is predicted by a model that has
+#'   not seen it; a separate test sample is the other option.
 #'
 #' @examples
 #' model <- ADL$new()
@@ -53,6 +105,13 @@ NULL
 #'
 #' # stratified 5-fold cross-validation
 #' model$cross_validate(iris[, 1:4], iris$Species, folds = 5, seed = 1)$accuracy
+#'
+#' # discriminant axes: 3 classes give 2 axes, 2 classes a single axis
+#' model$eigenvalues / sum(model$eigenvalues)
+#' head(model$coordinates)
+#' model$plot()
+#' two <- droplevels(iris[iris$Species != "setosa", ])
+#' ADL$new()$fit(two[, 1:4], two$Species)$plot()
 #' @export
 ADL <- R6::R6Class("ADL",
                    public = list(
@@ -136,6 +195,9 @@ ADL <- R6::R6Class("ADL",
                            indices <- sort(
                              decomposition$pivot[seq_len(decomposition$rank)]
                            )
+                           retirees <- colnames(M)[-indices]
+                           message("Variable(s) colineaire(s) retiree(s) avant la selection : ",
+                                   paste(retirees, collapse = ", "), ".")
 
                            M <- M[, indices, drop = FALSE]
                          }
@@ -155,9 +217,14 @@ ADL <- R6::R6Class("ADL",
                          }
                          sel <- methode(est$W, est$V, n, K, private$FAlpha)
                          if (length(sel$selected) == 0) {
+                           # le conseil "essayez backward" n'a de sens qu'en forward
+                           conseil <- if (private$FSelection == "forward") {
+                             " : augmentez 'alpha' ou essayez selection = \"backward\"."
+                           } else {
+                             " : augmentez 'alpha' ou utilisez selection = \"none\"."
+                           }
                            stop("Aucune variable n'est significative au seuil alpha = ",
-                                private$FAlpha, " : augmentez 'alpha' ou essayez ",
-                                "selection = \"backward\".", call. = FALSE)
+                                private$FAlpha, conseil, call. = FALSE)
                          }
                          M <- M[, sel$selected, drop = FALSE]
                          est <- private$estimate(M, g, n_k, pi_k, K, classes)
@@ -178,6 +245,10 @@ ADL <- R6::R6Class("ADL",
                        private$FWilks <- est$wilks
                        private$FVarTests <- est$var_tests
                        private$FCoef <- est$coef
+                       private$FY <- y
+                       axes <- private$discriminant_axes(M, g, est$W, est$mu, n_k)
+                       private$FEigen <- axes$eigenvalues
+                       private$FCoords <- axes$coordinates
                        pred <- max.col(cbind(1, M) %*% est$coef, ties.method = "first")
                        private$FConfusion <- table(observe = y,
                                                    predit = factor(classes[pred], levels = classes))
@@ -388,6 +459,69 @@ ADL <- R6::R6Class("ADL",
                        invisible(self)
                      },
 
+                     #' @description Plot the training observations on the
+                     #'   discriminant axes. With 2 or more axes (3 or more
+                     #'   classes and 2 or more variables), the observations are
+                     #'   drawn on the first two axes, coloured by class, with the
+                     #'   class centres. With a single axis (2 classes), the
+                     #'   distribution of each class on that axis is drawn as a
+                     #'   density curve. Axis labels give the share of the
+                     #'   discriminating power of each axis (eigenvalue divided by
+                     #'   the sum of the eigenvalues).
+                     #' @param ... Further graphical parameters passed to
+                     #'   [graphics::plot()], for example `main` or `cex`.
+                     #' @return The `ADL` object itself, invisibly.
+                     plot = function(...) {
+                       if (!private$FFitted) {
+                         stop("Le modele n'est pas entraine : appelez $fit() d'abord.")
+                       }
+                       Z <- private$FCoords
+                       y <- private$FY
+                       classes <- private$FClasses
+                       couleurs <- grDevices::hcl.colors(length(classes), "Dark 3")
+                       part <- 100 * private$FEigen / sum(private$FEigen)
+                       titre_axe <- function(i) {
+                         sprintf("Axe discriminant %d (%s %%)", i,
+                                 formatC(part[i], format = "f", digits = 1, decimal.mark = ","))
+                       }
+
+                       if (ncol(Z) >= 2) {
+                         # nuage des individus sur les 2 premiers axes + centres de classe
+                         defaut <- list(x = Z[, 1], y = Z[, 2], col = couleurs[y], pch = 19,
+                                        cex = 0.7, xlab = titre_axe(1), ylab = titre_axe(2),
+                                        main = "Individus sur les axes discriminants")
+                         do.call(graphics::plot, utils::modifyList(defaut, list(...)))
+                         centres <- rowsum(Z[, 1:2], y) / tabulate(y)
+                         graphics::points(centres, pch = 23, cex = 2.2, bg = couleurs,
+                                          col = "black", lwd = 2)
+                         graphics::text(centres, labels = classes, pos = 3, font = 2, offset = 0.9)
+                         graphics::legend("topright", legend = classes, col = couleurs,
+                                          pch = 19, bty = "n")
+                       } else {
+                         # un seul axe : densite de chaque classe sur cet axe
+                         z <- Z[, 1]
+                         densites <- lapply(classes, function(k) {
+                           zk <- z[y == k]
+                           if (length(zk) >= 2) stats::density(zk) else NULL
+                         })
+                         hauteur <- max(0, unlist(lapply(densites, function(d) d$y)))
+                         defaut <- list(x = range(z), y = c(0, hauteur * 1.05), type = "n",
+                                        xlab = titre_axe(1), ylab = "Densit\u00e9",
+                                        main = "Distribution des classes sur l'axe discriminant")
+                         do.call(graphics::plot, utils::modifyList(defaut, list(...)))
+                         for (i in seq_along(classes)) {
+                           if (!is.null(densites[[i]])) {
+                             graphics::lines(densites[[i]], col = couleurs[i], lwd = 2)
+                           }
+                           graphics::rug(z[y == classes[i]], col = couleurs[i])
+                           graphics::abline(v = mean(z[y == classes[i]]), col = couleurs[i], lty = 2)
+                         }
+                         graphics::legend("topright", legend = classes, col = couleurs,
+                                          lwd = 2, bty = "n")
+                       }
+                       invisible(self)
+                     },
+
                      #' @description Print a short description of the model and
                      #'   its classification functions.
                      #' @param ... Not used.
@@ -413,18 +547,53 @@ ADL <- R6::R6Class("ADL",
                      }
                    ),
 
-                   # Proprietes en lecture seule : sans argument 'value',
-                   # toute affectation (m$priors <- ...) provoque une erreur
+                   # Proprietes en lecture seule : une affectation (m$priors <- ...)
+                   # passe une valeur 'value' et provoque une erreur explicite
                    active = list(
-                     classes = function() private$FClasses,
-                     priors = function() private$FPriors,
-                     means = function() private$FMeans,
-                     coefficients = function() private$FCoef,
-                     wilks = function() private$FWilks,
-                     variable_tests = function() private$FVarTests,
-                     selected_variables = function() private$FSelected,
-                     selection_history = function() private$FSelectionResult$history,
-                     confusion = function() private$FConfusion
+                     classes = function(value) {
+                       if (!missing(value)) private$read_only("classes")
+                       private$FClasses
+                     },
+                     priors = function(value) {
+                       if (!missing(value)) private$read_only("priors")
+                       private$FPriors
+                     },
+                     means = function(value) {
+                       if (!missing(value)) private$read_only("means")
+                       private$FMeans
+                     },
+                     coefficients = function(value) {
+                       if (!missing(value)) private$read_only("coefficients")
+                       private$FCoef
+                     },
+                     wilks = function(value) {
+                       if (!missing(value)) private$read_only("wilks")
+                       private$FWilks
+                     },
+                     variable_tests = function(value) {
+                       if (!missing(value)) private$read_only("variable_tests")
+                       private$FVarTests
+                     },
+                     selected_variables = function(value) {
+                       if (!missing(value)) private$read_only("selected_variables")
+                       private$FSelected
+                     },
+                     selection_history = function(value) {
+                       if (!missing(value)) private$read_only("selection_history")
+                       private$FSelectionResult$history
+                     },
+                     confusion = function(value) {
+                       if (!missing(value)) private$read_only("confusion")
+                       private$FConfusion
+                     },
+                     eigenvalues = function(value) {
+                       if (!missing(value)) private$read_only("eigenvalues")
+                       private$FEigen
+                     },
+                     coordinates = function(value) {
+                       if (!missing(value)) private$read_only("coordinates")
+                       private$FCoords
+                     }
                    ),
 
                    # Etat interne : options, resultats du fit et calculs
@@ -449,6 +618,38 @@ ADL <- R6::R6Class("ADL",
                      FVarTests = NULL,
                      FCoef = NULL,
                      FConfusion = NULL,
+                     FY = NULL,
+                     FEigen = NULL,
+                     FCoords = NULL,
+
+                     # Axes discriminants (analyse factorielle discriminante) :
+                     # vecteurs propres de W^-1 B, normes pour que la variance
+                     # intra-classe sur chaque axe vaille 1 (comme MASS::lda).
+                     # B = sum n_k (mu_k - xbar)(mu_k - xbar)' / (K - 1).
+                     discriminant_axes = function(M, g, W, mu, n_k) {
+                       K <- length(n_k)
+                       d <- min(ncol(M), K - 1)                  # nombre d'axes
+                       xbar <- colMeans(M)
+                       ecarts <- sweep(mu, 2, xbar) * sqrt(n_k)
+                       B <- crossprod(ecarts) / (K - 1)
+                       # W = R'R : on diagonalise la matrice symetrique R'^-1 B R^-1
+                       R_inv <- backsolve(chol(W), diag(ncol(W)))
+                       e <- eigen(crossprod(R_inv, B %*% R_inv), symmetric = TRUE)
+                       axes <- R_inv %*% e$vectors[, seq_len(d), drop = FALSE]
+                       noms <- paste0("LD", seq_len(d))
+                       coords <- sweep(M, 2, xbar) %*% axes
+                       # signe fixe : centre de la premiere classe du cote negatif
+                       signe <- ifelse(colMeans(coords[g == 1, , drop = FALSE]) > 0, -1, 1)
+                       coords <- sweep(coords, 2, signe, `*`)
+                       dimnames(coords) <- list(rownames(M), noms)
+                       list(eigenvalues = stats::setNames(e$values[seq_len(d)], noms),
+                            coordinates = coords)
+                     },
+
+                     # Erreur levee quand on tente de modifier une propriete
+                     read_only = function(nom) {
+                       stop("La propriete '", nom, "' est en lecture seule.", call. = FALSE)
+                     },
 
                      # Probabilites a priori selon l'option choisie au constructeur
                      compute_priors = function(n_k, classes) {
@@ -504,6 +705,8 @@ ADL <- R6::R6Class("ADL",
                        }
                        if (is.matrix(X)) X <- as.data.frame(X)
                        if (!is.data.frame(X)) stop("X doit etre un data.frame.")
+                       if (nrow(X) == 0) stop("X ne contient aucune observation a classer.",
+                                              call. = FALSE)
                        manquantes <- setdiff(private$FVarNames, colnames(X))
                        if (length(manquantes) > 0) {
                          stop("Colonnes absentes de X : ", paste(manquantes, collapse = ", "))

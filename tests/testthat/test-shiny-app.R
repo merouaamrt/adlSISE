@@ -119,6 +119,9 @@ test_that("le serveur ajuste le modele sur iris et affiche les resultats", {
     expect_match(output$eval_texte, "significativement")
     expect_match(output$conf_texte$html, "Taux d'erreur")
     expect_false(is.null(output$pert_plot))
+    # axes discriminants
+    expect_false(is.null(output$axes_plot))
+    expect_match(output$axes_table, "LD2")
     # validation croisee
     session$setInputs(plis = 5, graine = 1, lancer_cv = 1)
     expect_null(cv()$erreur)
@@ -168,5 +171,18 @@ test_that("le serveur gere les variables illustratives et le deploiement", {
     expect_null(pred_fichier()$erreur)
     expect_equal(nrow(pred_fichier()$table), 3)
     expect_equal(pred_fichier()$table$Classe_predite[1], "setosa")
+    # un fichier d'un seul individu
+    write.table(iris[101, colonnes], fichier, sep = "	", row.names = FALSE)
+    session$setInputs(nouveaux = data.frame(name = "un.csv", size = 1, type = "text/csv",
+                                            datapath = fichier))
+    expect_null(pred_fichier()$erreur)
+    expect_equal(pred_fichier()$table$Classe_predite, "virginica")
   })
+})
+
+test_that("lire_donnees exige 2 lignes pour apprendre mais 1 suffit pour deployer", {
+  f <- tempfile(fileext = ".txt")
+  write.table(iris[1, ], f, sep = "	", row.names = FALSE)
+  expect_error(app_fun("lire_donnees")(f, "un.txt"), "moins de 2 lignes")
+  expect_equal(nrow(app_fun("lire_donnees")(f, "un.txt", lignes_min = 1)), 1)
 })

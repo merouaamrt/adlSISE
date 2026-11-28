@@ -34,7 +34,9 @@ Encodeur <- R6::R6Class("Encodeur",
                             if (!is.data.frame(X)) stop("X doit etre un data.frame.")
                             private$FCategories <- lapply(X, function(col) {
                               if (is.numeric(col)) return(NULL)       # variable numerique : rien a faire
-                              niv <- levels(as.factor(col))
+                              # droplevels : un niveau vide donnerait une colonne de zeros
+                              # (W non inversible), par ex. dans un pli de validation croisee
+                              niv <- levels(droplevels(as.factor(col)))
                               if (length(niv) < 2) {
                                 stop("Une variable qualitative n'a qu'une seule modalite.")
                               }

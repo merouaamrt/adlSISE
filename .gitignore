@@ -14,6 +14,8 @@
 
 # Output files from R CMD build
 /*.tar.gz
+# sauf l'archive du package fournie en plan B (voir README)
+!/adlSISE_0.0.0.9000.tar.gz
 
 # Output files from R CMD check
 /*.Rcheck/

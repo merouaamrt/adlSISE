@@ -1,6 +1,7 @@
 ---
 title: "Étude de cas : prédire une maladie cardiaque par analyse discriminante linéaire"
-author: "Projet adlSISE"
+author: "Meroua Amirat, Yassine Zahi, Mounir Bekkar"
+date: "Novembre 2026"
 output: md_document
 ---
 
@@ -12,9 +13,15 @@ knitr::opts_chunk$set(echo = TRUE, comment = "#>", fig.path = "figures/",
 library(adlSISE)
 data(heart_disease)
 
-# petites fonctions de mise en forme (décimale française dans le texte)
-pct <- function(x, d = 1) paste0(formatC(100 * x, format = "f", digits = d, decimal.mark = ","), " %")
-num <- function(x, d = 3) formatC(x, format = "f", digits = d, decimal.mark = ",")
+# mise en forme française des nombres, dans le texte et dans les tableaux
+num  <- function(x, d = 3) formatC(x, format = "f", digits = d, decimal.mark = ",")
+pct  <- function(x, d = 1) paste0(num(100 * x, d), " %")
+pval <- function(p) if (p < 0.001) "< 0,001" else num(p, 3)
+# "1 patient", "2 patients"
+pl   <- function(n, mot, pluriel = paste0(mot, "s")) paste(n, if (n > 1) pluriel else mot)
+tab  <- function(x, digits = 4, ...) {
+  knitr::kable(x, digits = digits, format.args = list(decimal.mark = ","), ...)
+}
 ```
 
 ## 1. Contexte, objectif et données
@@ -73,21 +80,16 @@ table(coeur$restecg, coeur$disease)
 ```
 
 La modalité `st_t_abnormality` de `restecg` ne compte que
-`r sum(coeur$restecg == "st_t_abnormality")` patients. Une modalité aussi rare
-est dangereuse pour `ADL` : si elle est absente d'un échantillon
-d'apprentissage (ou si elle n'y apparaît que dans une classe), sa colonne
-indicatrice est constante et la matrice de covariance intra-classes n'est plus
-inversible. On **regroupe** donc les deux modalités anormales de `restecg` en
-une seule (`abnormal`) ; `normal` devient la modalité de référence. C'est un
-choix de cette étude de cas, pas une propriété du jeu ; la section 3 vérifie
-ce qui se passerait sans ce regroupement.
-
-```{r garder-origine}
-# on garde la variable d'origine pour la vérification de la section 3
-restecg_origine <- coeur$restecg
-```
+`r sum(coeur$restecg == "st_t_abnormality")` patients. Son coefficient serait
+estimé sur une poignée d'individus, donc très instable, et elle peut
+disparaître entièrement d'un échantillon d'apprentissage (voir la section 3).
+On **regroupe** donc les deux modalités anormales de `restecg` en une seule
+(`abnormal`) ; `normal` reste la modalité de référence. C'est un choix de
+cette étude de cas, pas une propriété du jeu.
 
 ```{r regroupement}
+# on garde la variable d'origine pour la vérification de la section 3
+restecg_origine <- coeur$restecg
 coeur$restecg <- factor(ifelse(coeur$restecg == "normal", "normal", "abnormal"),
                         levels = c("normal", "abnormal"))
 table(coeur$disease)
@@ -117,155 +119,441 @@ X_test <- test[, variables]; y_test <- test$disease
 knitr::kable(rbind(Apprentissage = table(y_app), Test = table(y_test)))
 ```
 
-L'apprentissage compte `r nrow(app)` patients et le test `r nrow(test)`.
+L'apprentissage compte `r nrow(app)` patients et le test `r nrow(test)`. Le
+test n'est utilisé qu'à la fin, pour évaluer le modèle choisi.
 
-## 3. Trois modèles ADL
+## 3. Vérification : faut-il vraiment regrouper `restecg` ?
 
-On compare un modèle sans sélection de variables et deux modèles avec
-sélection pas à pas (forward et backward, seuil alpha = 0,05). Pour chaque
-modèle, on calcule :
-
-- le taux d'erreur sur le **test** ;
-- le taux d'erreur de **resubstitution** (sur l'apprentissage) ;
-- le taux d'erreur par **validation croisée** à 5 plis sur l'apprentissage
-  (la sélection de variables est refaite dans chaque pli).
-
-### Que se passe-t-il sans le regroupement de `restecg` ?
-
-On refait le modèle complet sur l'apprentissage avec les trois modalités
-d'origine de `restecg`, puis une validation croisée à 5 plis :
+On ajuste le modèle complet sur l'apprentissage avec les trois modalités
+d'origine de `restecg`, puis on lance une validation croisée à 5 plis en
+notant les avertissements éventuels.
 
 ```{r essai-rare}
 X_essai <- X_app
 X_essai$restecg <- droplevels(restecg_origine[-indices_test])
-essai <- tryCatch({
-  m_essai <- ADL$new()$fit(X_essai, y_app)
-  m_essai$cross_validate(X_essai, y_app, folds = 5, seed = 1)$error
-}, error = function(e) conditionMessage(e))
-essai
+table(X_essai$restecg, y_app)
+
+m_essai <- ADL$new()$fit(X_essai, y_app)          # l'ajustement fonctionne
+m_essai$coefficients["restecg_st_t_abnormality", ]
+
+avertissements <- character(0)
+cv_essai <- withCallingHandlers(
+  m_essai$cross_validate(X_essai, y_app, folds = 5, seed = 1),
+  warning = function(w) {
+    avertissements <<- c(avertissements, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+unique(avertissements)
 ```
 
-`r if (is.character(essai)) paste0("Le calcul échoue avec le message : « ", essai, " ». Le regroupement est donc nécessaire pour ce découpage.") else paste0("Le calcul aboutit ici (erreur de validation croisée : ", pct(essai), "), mais la modalité ne compte que ", sum(X_essai$restecg == "st_t_abnormality"), " patients dans l'apprentissage : le regroupement reste une précaution de stabilité.")`
+```{r essai-rare-chiffres, include=FALSE}
+n_rare_app <- sum(X_essai$restecg == "st_t_abnormality")
+# un avertissement par pli dont l'apprentissage ne contient pas la modalité
+phrase_essai <- if (length(avertissements) > 0) {
+  paste0("dans ", pl(length(avertissements), "pli"), ", tous les patients ",
+         "`st_t_abnormality` tombent dans la partie test, et le modèle du pli est ",
+         "appris sans la modalité. Avec les versions précédentes du package, la ",
+         "colonne indicatrice de ce pli était entièrement nulle, la matrice de ",
+         "covariance intra-classes n'était plus inversible et c'est ce pli qui faisait ",
+         "échouer le calcul. Depuis la correction de l'`Encodeur` (les modalités ",
+         "absentes de l'apprentissage sont ignorées), le calcul aboutit : les patients ",
+         "concernés sont classés comme s'ils avaient la modalité de référence, avec ",
+         "l'avertissement ci-dessus (erreur de validation croisée : ",
+         pct(cv_essai$error), ").")
+} else {
+  "ici, aucun pli n'est privé de la modalité, mais cela dépend du hasard du découpage."
+}
+```
 
-### Comparaison des trois modèles
+**L'ajustement fonctionne** : la modalité est présente chez
+`r pl(n_rare_app, "patient")` de l'apprentissage et reçoit un coefficient. Le
+problème vient de la **validation croisée** : `r phrase_essai`
+
+Même sans erreur, un coefficient appris sur `r pl(n_rare_app, "patient")` n'a
+pas de sens statistique : le **regroupement reste justifié** pour la
+stabilité et pour l'interprétation. La suite utilise `restecg` regroupée.
+
+## 4. Un premier modèle : `$fit()`, `$print()` et `$summary()`
+
+On ajuste d'abord le modèle sur toutes les variables, sans sélection.
+
+```{r premier-modele}
+m_complet <- ADL$new(priors = "proportional", selection = "none")
+m_complet$fit(X_app, y_app)
+m_complet$print()
+```
+
+**Lecture de `$print()`.** L'affichage court rappelle le nombre de patients,
+le nombre de variables d'origine (`r length(variables)`), les classes avec
+leurs effectifs, puis les **fonctions de classement** : une colonne par
+classe, une ligne par variable après recodage des qualitatives en
+indicatrices 0/1 (d'où `r nrow(m_complet$coefficients) - 1` lignes en plus de
+la constante). Un patient est affecté à la classe dont le score
+(constante + somme des coefficients × valeurs) est le plus élevé.
+
+```{r summary}
+m_complet$summary()
+```
+
+**Lecture de `$summary()`.** Le résumé détaillé ajoute :
+
+- les **probabilités a priori** (ici proportionnelles aux effectifs) ;
+- l'**évaluation globale** : lambda de Wilks, F de Rao et khi-deux de
+  Bartlett, qui testent l'égalité des centres de classes (détaillés en
+  section 10) ;
+- pour chaque variable, les coefficients des deux fonctions et les **tests
+  partiels** (`Wilks.L`, `Partial.L`, F, p-value) : ce que la variable
+  apporte en plus de toutes les autres ;
+- la **matrice de confusion** sur l'apprentissage et le taux d'erreur en
+  resubstitution
+  (`r pct(1 - sum(diag(m_complet$confusion)) / nrow(X_app))`), signalé comme
+  optimiste : il est mesuré sur les patients qui ont servi à estimer le
+  modèle.
+
+## 5. Trois modèles et choix par validation croisée répétée
+
+On compare le modèle complet à deux modèles avec sélection pas à pas
+(forward et backward, seuil alpha = 0,05). Une seule validation croisée
+dépend du découpage en plis : on la **répète 10 fois** (graines 1 à 10, 5
+plis à chaque fois) et on résume les 10 taux d'erreur par leur moyenne et
+leur écart-type. La sélection de variables est refaite dans chaque pli.
 
 ```{r modeles}
 specs <- c("Sans sélection" = "none", "Forward" = "forward", "Backward" = "backward")
-
-# un modèle par méthode, appris sur l'échantillon d'apprentissage
 modeles <- lapply(specs, function(s) {
   ADL$new(priors = "proportional", selection = s, alpha = 0.05)$fit(X_app, y_app)
 })
 
-taux_err <- function(cm) 1 - sum(diag(cm)) / sum(cm)
+# validation croisée répétée : 10 répétitions de 5 plis (mêmes plis pour les 3 modèles)
+repetitions <- 1:10
+cv_rep <- sapply(modeles, function(m) {
+  sapply(repetitions, function(r) m$cross_validate(X_app, y_app, folds = 5, seed = r)$error)
+})
 
+taux_err <- function(cm) 1 - sum(diag(cm)) / sum(cm)
 comparaison <- data.frame(
   Modèle = names(modeles),
-  `Nb de variables retenues` = sapply(modeles, function(m) length(m$selected_variables)),
-  `Erreur test` = sapply(modeles, function(m) mean(m$predict(X_test) != y_test)),
+  `Variables retenues` = sapply(modeles, function(m) length(m$selected_variables)),
   `Erreur resubstitution` = sapply(modeles, function(m) taux_err(m$confusion)),
-  `Erreur validation croisée` = sapply(modeles, function(m)
-    m$cross_validate(X_app, y_app, folds = 5, seed = 1)$error),
+  `Erreur VC (moyenne)` = colMeans(cv_rep),
+  `Erreur VC (écart-type)` = apply(cv_rep, 2, sd),
   check.names = FALSE, row.names = NULL)
-
-knitr::kable(comparaison, digits = 4)
+tab(comparaison)
 ```
 
-Variables retenues par chaque modèle (après recodage des qualitatives en
-indicatrices 0/1) :
+```{r choix, include=FALSE}
+moy <- comparaison[["Erreur VC (moyenne)"]]
+et  <- comparaison[["Erreur VC (écart-type)"]]
+nb  <- comparaison[["Variables retenues"]]
+i_min <- which.min(moy)
+# règle d'un écart-type : le modèle le plus simple dont l'erreur moyenne
+# ne dépasse pas celle du meilleur de plus d'un écart-type
+candidats <- which(moy <= moy[i_min] + et[i_min])
+i_choisi <- candidats[which.min(nb[candidats])]
+nom_meilleur <- comparaison$Modèle[i_choisi]
+meilleur <- modeles[[nom_meilleur]]
+# comparaison appariée (mêmes plis) entre le modèle complet et forward
+gagne_complet <- sum(cv_rep[, "Sans sélection"] < cv_rep[, "Forward"])
+autres <- setdiff(seq_along(moy), i_min)
+phrase_choix <- if (i_choisi == i_min) {
+  paste0("Les autres modèles font moins bien (",
+         paste0(pct(moy[autres]), " pour ", tolower(comparaison$Modèle[autres]),
+                collapse = ", "),
+         "), avec un écart supérieur à l'écart-type des répétitions : aucun modèle ",
+         "plus simple ne fait presque aussi bien.")
+} else {
+  paste0("Le modèle « ", nom_meilleur, " » est plus simple et son erreur reste à ",
+         "moins d'un écart-type de celle du meilleur : c'est lui qu'on retient.")
+}
+phrase_appariee <- paste0("Sur les 10 répétitions (mêmes plis pour tous les modèles), ",
+                          "le modèle complet fait mieux que forward ", gagne_complet,
+                          " fois sur 10.")
+```
+
+**Choix du modèle.** On retient le modèle de plus faible erreur moyenne en
+validation croisée, sauf si un modèle plus simple fait presque aussi bien
+(à moins d'un écart-type : règle dite « d'un écart-type »). Le test n'est pas
+utilisé pour choisir : sinon il ne serait plus indépendant.
+
+Le modèle de plus faible erreur est « `r comparaison$Modèle[i_min]` »
+(`r pct(moy[i_min])` ± `r pct(et[i_min])`). `r phrase_choix`
+`r phrase_appariee` Le modèle retenu est **« `r nom_meilleur` »**.
+
+### Variables retenues par la sélection
 
 ```{r retenues}
 for (nom in names(modeles)) {
   cat(nom, ":", paste(modeles[[nom]]$selected_variables, collapse = ", "), "\n\n")
 }
+memes <- setequal(modeles[["Forward"]]$selected_variables,
+                  modeles[["Backward"]]$selected_variables)
+memes
 ```
 
-Sur le test, les trois modèles ont le même taux d'erreur
-(`r pct(comparaison[["Erreur test"]][1])` pour le modèle sans sélection,
-`r pct(comparaison[["Erreur test"]][2])` pour forward et
-`r pct(comparaison[["Erreur test"]][3])` pour backward) : le test, avec ses
-`r nrow(test)` patients, ne permet pas de les départager. Choisir le « meilleur
-modèle » sur l'erreur de test serait d'ailleurs une faute (on utiliserait le
-test pour choisir, il ne serait plus indépendant). On choisit donc d'après
-l'**erreur de validation croisée**, calculée sur l'apprentissage uniquement ; à
-égalité, on prend le modèle qui retient le moins de variables.
+`r if (memes) paste0("**Forward et backward donnent exactement le même modèle** sur l'apprentissage : les mêmes ", length(modeles[["Forward"]]$selected_variables), " variables, seulement trouvées dans un ordre différent. Leurs erreurs de validation croisée diffèrent un peu, car dans chaque pli la sélection est refaite sur un sous-échantillon et les deux méthodes n'y aboutissent pas toujours au même résultat.") else "Forward et backward ne retiennent pas les mêmes variables : les deux méthodes ne parcourent pas les sous-ensembles dans le même ordre."`
 
-```{r meilleur}
-ordre <- order(round(comparaison[["Erreur validation croisée"]], 10),
-               comparaison[["Nb de variables retenues"]])
-nom_meilleur <- comparaison$Modèle[ordre[1]]
-meilleur <- modeles[[nom_meilleur]]
-nom_meilleur
+**La sélection porte sur les indicatrices, pas sur les variables
+d'origine.** Chaque modalité (hors référence) d'une variable qualitative est
+une colonne 0/1 testée séparément. Garder certaines indicatrices et pas les
+autres revient à **regrouper des modalités** :
+
+```{r regroupements, results="asis"}
+categories <- Filter(Negate(is.null), Encodeur$new()$fit(X_app)$categories)
+retenues <- modeles[["Forward"]]$selected_variables
+for (v in names(categories)) {
+  niv <- categories[[v]]
+  gardees <- niv[-1][paste0(v, "_", niv[-1]) %in% retenues]
+  if (length(gardees) == 0) {
+    cat("- `", v, "` : aucune indicatrice retenue, la variable sort du modèle.\n", sep = "")
+  } else if (length(gardees) < length(niv) - 1) {
+    autres <- setdiff(niv, gardees)
+    cat("- `", v, "` : ", if (length(gardees) > 1) "seules les indicatrices " else "seule l'indicatrice ",
+        paste0("« ", gardees, " »", collapse = ", "),
+        if (length(gardees) > 1) " sont gardées" else " est gardée",
+        " ; cela revient à regrouper ", v, " en ",
+        paste0("« ", gardees, " »", collapse = " / "), " contre « autres » (",
+        paste(autres, collapse = ", "), ").\n", sep = "")
+  } else {
+    cat("- `", v, "` : ", if (length(niv) > 2) paste0("ses ", length(niv) - 1, " indicatrices sont gardées")
+        else "son unique indicatrice est gardée", ", la variable est conservée entière.\n", sep = "")
+  }
+}
 ```
 
-Le modèle retenu est **« `r nom_meilleur` »**.
+Par exemple, garder seulement `cp_asymptomatic` revient à opposer les
+patients sans douleur thoracique (`asymptomatic`) à tous les autres types de
+douleur, qui partagent alors le même effet. Le regroupement est cohérent avec
+les données : dans l'apprentissage,
+`r pct(mean(y_app[X_app$cp == "asymptomatic"] == "yes"), 0)` des patients
+`asymptomatic` sont malades, contre
+`r pct(mean(y_app[X_app$cp != "asymptomatic"] == "yes"), 0)` pour les autres
+types de douleur. Mais c'est un regroupement fait par l'algorithme, sans
+validation clinique : il faut le lire comme tel.
 
-## 4. Évaluation du meilleur modèle sur le jeu de test
+### Historique de la sélection
+
+```{r historique}
+tab(modeles[["Forward"]]$selection_history, row.names = FALSE)
+h_back <- modeles[["Backward"]]$selection_history
+if (is.null(h_back)) cat("Aucune variable retirée.\n") else tab(h_back, row.names = FALSE)
+```
+
+Le forward ajoute `r nrow(modeles[["Forward"]]$selection_history)` variables
+une à une (celle qui fait le plus baisser le lambda de Wilks, tant que sa
+p-value reste sous 0,05). Le backward part des
+`r nrow(m_complet$coefficients) - 1` indicatrices et variables et en retire
+`r if (is.null(h_back)) 0 else nrow(h_back)`, de la moins utile à la plus
+utile.
+
+## 6. Évaluation du modèle retenu sur le jeu de test
 
 ```{r evaluation}
-# matrice de confusion sur l'apprentissage : propriété $confusion
-cm_app <- meilleur$confusion
-# matrice de confusion sur le test : table() des classes observées et prédites
+cm_app <- meilleur$confusion                      # apprentissage : propriété $confusion
 pred_test <- meilleur$predict(X_test)
 cm_test <- table(observe = y_test, predit = pred_test)
-
 cm_app
 cm_test
 
-# sensibilité et spécificité sur le test ("yes" = malade = classe positive)
+# sensibilité et spécificité ("yes" = malade = classe positive)
 vp <- cm_test["yes", "yes"]; fn <- cm_test["yes", "no"]
 vn <- cm_test["no", "no"];   fp <- cm_test["no", "yes"]
 erreur_test <- (fp + fn) / sum(cm_test)
 sensibilite <- vp / (vp + fn)
 specificite <- vn / (vn + fp)
 ic <- binom.test(fp + fn, sum(cm_test))$conf.int   # intervalle de confiance à 95 %
-cv_meilleur <- meilleur$cross_validate(X_app, y_app, folds = 5, seed = 1)
+cv_meilleur <- cv_rep[, nom_meilleur]
 ```
 
 (Lignes : classe observée ; colonnes : classe prédite.)
 
 Sur le test, le taux d'erreur est de **`r pct(erreur_test)`**
-(`r fp + fn` erreurs sur `r sum(cm_test)` patients), avec une sensibilité de
-`r pct(sensibilite)` (`r vp` malades sur `r vp + fn` détectés) et une spécificité
-de `r pct(specificite)` (`r vn` sains sur `r vn + fp` reconnus). Comme le test
-est petit, cette estimation est imprécise : l'intervalle de confiance à 95 %
-de l'erreur va de `r pct(ic[1])` à `r pct(ic[2])`.
+(`r fp + fn` erreurs sur `r sum(cm_test)` patients). La **sensibilité** vaut
+`r pct(sensibilite)` (`r vp` malades détectés sur `r vp + fn`) et la
+**spécificité** `r pct(specificite)` (`r vn` patients sains reconnus sur
+`r vn + fp`). Le test est petit : l'intervalle de confiance à 95 % de
+l'erreur va de `r pct(ic[1])` à `r pct(ic[2])`.
 
 ```{r comparaison-erreurs}
-knitr::kable(data.frame(
-  Estimation = c("Resubstitution (apprentissage)", "Validation croisée 5 plis (apprentissage)",
-                 "Test"),
-  `Taux d'erreur` = c(taux_err(cm_app), cv_meilleur$error, erreur_test),
-  check.names = FALSE), digits = 4)
+tab(data.frame(
+  Estimation = c("Resubstitution (apprentissage)",
+                 "Validation croisée 10 × 5 plis (apprentissage, moyenne)", "Test"),
+  `Taux d'erreur` = c(taux_err(cm_app), mean(cv_meilleur), erreur_test),
+  check.names = FALSE))
 ```
 
-L'erreur de resubstitution (`r pct(taux_err(cm_app))`) est **optimiste** : le
-modèle est évalué sur les patients mêmes qui ont servi à estimer ses
-coefficients, qui sont donc ajustés à leurs particularités (y compris au
-hasard de l'échantillon). Un modèle qui apprend « par coeur » aurait une
-erreur de resubstitution très basse sans généraliser. Elle ne mesure pas la
-capacité à prédire de nouveaux patients, contrairement à la validation
-croisée (chaque patient est prédit par un modèle qui ne l'a pas vu) et au
-jeu de test.
+L'erreur de resubstitution (`r pct(taux_err(cm_app))`) est **optimiste** :
+le modèle est évalué sur les patients qui ont servi à estimer ses
+coefficients. La validation croisée (chaque patient est prédit par un modèle
+qui ne l'a pas vu) et le test mesurent la capacité à prédire de nouveaux
+patients.
+`r if (erreur_test < mean(cv_meilleur)) paste0("Ici, l'erreur de test (", pct(erreur_test), ") est plus basse que la validation croisée (", pct(mean(cv_meilleur)), ") : ce n'est pas contradictoire. Avec ", nrow(test), " patients, l'erreur de test varie beaucoup d'un découpage à l'autre (voir l'intervalle de confiance) et ce découpage-ci a pu être favorable. La validation croisée répétée, qui utilise tous les patients d'apprentissage à tour de rôle, est l'estimation la plus stable.") else paste0("L'erreur de test (", pct(erreur_test), ") est du même ordre que la validation croisée (", pct(mean(cv_meilleur)), "), ce qui confirme l'estimation.")`
 
-Ici, l'erreur de resubstitution est effectivement plus basse que la
-validation croisée (`r pct(cv_meilleur$error)`). En revanche, l'erreur de test
-(`r pct(erreur_test)`) est **plus basse que les deux** : ce n'est pas
-contradictoire. Avec `r nrow(test)` patients, l'erreur de test varie beaucoup
-d'un découpage à l'autre (voir l'intervalle de confiance), et ce découpage-ci
-a pu être favorable. La validation croisée, qui utilise tous les patients
-d'apprentissage à tour de rôle, est une estimation plus stable : il serait
-imprudent de prendre l'erreur de test seule pour la performance réelle.
+### Probabilités a posteriori de quelques patients du test
 
-## 5. Vérification avec `MASS::lda`
+`$predict_proba()` donne, pour chaque patient, la probabilité de chaque
+classe. On en montre cinq : les deux plus nets, le plus incertain, et deux
+autres (dont une erreur s'il y en a).
 
-On vérifie que `adlSISE` donne les mêmes résultats que la référence `MASS::lda`
-sur les mêmes données : mêmes variables (recodées en indicatrices avec
-`Encodeur`, comme le fait `ADL`) et mêmes probabilités a priori
+```{r proba-test}
+proba <- meilleur$predict_proba(X_test)
+p_yes <- proba[, "yes"]
+erreurs <- which(pred_test != y_test)
+choix <- unique(c(which.min(p_yes), which.max(p_yes), which.min(abs(p_yes - 0.5)),
+                  utils::head(erreurs, 1), seq_along(p_yes)))[1:5]
+exemples <- data.frame(Observé = y_test[choix], `P(no)` = proba[choix, "no"],
+                       `P(yes)` = proba[choix, "yes"], Prédit = pred_test[choix],
+                       check.names = FALSE, row.names = NULL)
+tab(exemples, digits = 3)
+```
+
+Les deux premiers patients sont classés avec une quasi-certitude
+(P(yes) = `r num(p_yes[choix[1]], 3)` et `r num(p_yes[choix[2]], 3)`). Le
+troisième est le plus incertain du test (P(yes) = `r num(p_yes[choix[3]], 3)`) :
+la décision (classe de plus forte probabilité, soit un seuil de 0,5) se joue
+presque à pile ou face, et un médecin traiterait ce cas avec prudence.
+`r i_err <- which(as.character(exemples$Observé) != as.character(exemples$Prédit))[1]; if (!is.na(i_err)) paste0("Le patient de la ligne ", i_err, " est une erreur : observé « ", exemples$Observé[i_err], " », il reçoit une probabilité de maladie de ", num(exemples[["P(yes)"]][i_err], 3), " et est classé « ", exemples$Prédit[i_err], " ».") else ""`
+Sur le
+test, `r sum(p_yes > 0.3 & p_yes < 0.7)` patients ont une probabilité entre
+0,3 et 0,7. Les probabilités sont donc plus informatives que la seule classe
+prédite.
+
+```{r distribution-proba, fig.cap="Probabilité a posteriori de maladie sur le test, selon la classe observée."}
+op <- par(mar = c(4.5, 4.5, 3, 1))
+cassures <- seq(0, 1, by = 0.05)
+hist(p_yes[y_test == "no"], breaks = cassures, col = grDevices::adjustcolor("#2c7fb8", 0.5),
+     border = "white", ylim = c(0, max(table(cut(p_yes, cassures))) + 3),
+     xlab = "P(maladie) prédite", ylab = "Nombre de patients",
+     main = "Probabilités a posteriori sur le test")
+hist(p_yes[y_test == "yes"], breaks = cassures, add = TRUE,
+     col = grDevices::adjustcolor("#d95f0e", 0.5), border = "white")
+abline(v = 0.5, lty = 2)
+legend("topleft", inset = c(0.12, 0), bty = "n", fill = grDevices::adjustcolor(c("#2c7fb8", "#d95f0e"), 0.5),
+       legend = c("observé : sain (no)", "observé : malade (yes)"))
+par(op)
+```
+
+`r pct(mean(p_yes[y_test == "no"] < 0.2), 0)` des patients sains ont une
+probabilité de maladie inférieure à 0,2 et
+`r pct(mean(p_yes[y_test == "yes"] > 0.8), 0)` des malades une probabilité
+supérieure à 0,8 ; les `r fp + fn` erreurs sont les patients situés du
+mauvais côté du seuil 0,5.
+
+### Courbe ROC
+
+La décision « classe la plus probable » revient à un seuil de 0,5 sur
+P(yes). En faisant varier ce seuil, on obtient la courbe ROC : sensibilité en
+fonction de 1 − spécificité.
+
+```{r roc, fig.cap="Courbe ROC du modèle retenu sur le jeu de test.", fig.width=5.5, fig.height=5.2}
+seuils <- sort(unique(c(0, p_yes, 1)), decreasing = TRUE)
+sens <- sapply(seuils, function(s) mean(p_yes[y_test == "yes"] >= s))
+fpr  <- sapply(seuils, function(s) mean(p_yes[y_test == "no"] >= s))
+# AUC = probabilité qu'un malade ait un score plus élevé qu'un patient sain
+auc <- mean(outer(p_yes[y_test == "yes"], p_yes[y_test == "no"], ">") +
+            0.5 * outer(p_yes[y_test == "yes"], p_yes[y_test == "no"], "=="))
+op <- par(mar = c(4.5, 4.5, 3, 1), pty = "s")
+plot(fpr, sens, type = "s", lwd = 2, col = "#1f4e79", xlim = c(0, 1), ylim = c(0, 1),
+     xlab = "1 - spécificité", ylab = "Sensibilité",
+     main = paste0("Courbe ROC (AUC = ", num(auc, 3), ")"))
+abline(0, 1, lty = 3, col = "grey50")
+points(1 - specificite, sensibilite, pch = 19, cex = 1.4, col = "#d95f0e")
+text(1 - specificite, sensibilite, "seuil 0,5", pos = 1)
+par(op)
+```
+
+L'aire sous la courbe (AUC) vaut **`r num(auc, 3)`** : un patient malade
+tiré au hasard a une probabilité de `r pct(auc)` d'avoir un score plus élevé
+qu'un patient sain tiré au hasard (0,5 = hasard, 1 = séparation parfaite). Le
+point orange est le seuil de 0,5 utilisé par `$predict()` ; baisser le seuil
+détecterait plus de malades, au prix de plus de fausses alertes (voir la
+section 8).
+
+### Les individus sur l'axe discriminant : `$plot()`
+
+```{r plot-axe, fig.cap="Distribution des deux classes sur l'axe discriminant (apprentissage)."}
+meilleur$plot()
+```
+
+Avec deux classes, il n'y a qu'**un seul axe discriminant** : la
+combinaison linéaire des variables qui sépare le mieux les malades des
+sains. `$plot()` montre la distribution de chaque classe sur cet axe ; leur
+recouvrement, au centre, correspond aux patients difficiles à classer. Avec
+trois classes ou plus, `$plot()` afficherait le nuage des individus sur les
+deux premiers axes, avec la part du pouvoir discriminant de chaque axe
+(valeurs propres de W<sup>-1</sup>B, dans `$eigenvalues`). Les coordonnées
+des individus sont disponibles dans `$coordinates`.
+
+## 7. Un patient fictif
+
+On applique le modèle à un nouveau patient (fictif) : homme de 58 ans, sans
+douleur thoracique typique (`asymptomatic`), angine à l'effort, deux
+vaisseaux colorés et un défaut réversible à la scintigraphie.
+
+```{r patient}
+patient <- data.frame(age = 58, sex = "male", cp = "asymptomatic", trestbps = 140,
+                      chol = 260, fbs = "no", restecg = "abnormal", thalach = 130,
+                      exang = "yes", oldpeak = 2, slope = "flat", ca = 2,
+                      thal = "reversible_defect")
+meilleur$predict(patient)
+round(meilleur$predict_proba(patient), 4)
+```
+
+```{r patient-chiffres, include=FALSE}
+p_patient <- meilleur$predict_proba(patient)[, "yes"]
+```
+
+Le modèle le classe **`r if (p_patient > 0.5) "malade" else "sain"`** avec
+une probabilité de maladie de `r pct(p_patient)`. Ce profil cumule plusieurs
+des facteurs les plus discriminants (voir la section 10) :
+`r if (p_patient > 0.9) "la prédiction est très nette." else if (p_patient > 0.5) "la prédiction est assez nette." else "la prédiction reste pourtant en faveur de l'absence de maladie."`
+Il suffit d'un `data.frame` avec les mêmes colonnes que l'apprentissage ; les
+variables qualitatives peuvent être données en texte, l'`Encodeur` refait le
+même recodage qu'au `$fit()`.
+
+## 8. Choix des probabilités a priori
+
+Par défaut, les priors sont **proportionnels** aux effectifs de
+l'apprentissage. On les compare à des priors **uniformes** (0,5 / 0,5) et,
+pour la discussion, à des priors qui favorisent la maladie (0,3 / 0,7).
+
+```{r priors}
+spec_meilleur <- specs[[nom_meilleur]]
+priors_essais <- list(Proportionnels = "proportional", Uniformes = "uniform",
+                      `Favorables à « yes » (0,3 / 0,7)` = c(0.3, 0.7))
+res_priors <- t(sapply(priors_essais, function(pr) {
+  m <- ADL$new(priors = pr, selection = spec_meilleur)$fit(X_app, y_app)
+  cm <- table(y_test, m$predict(X_test))
+  c(`P(yes) a priori` = unname(m$priors["yes"]), `Erreur test` = taux_err(cm),
+    Sensibilité = cm["yes", "yes"] / sum(cm["yes", ]),
+    Spécificité = cm["no", "no"] / sum(cm["no", ]),
+    `Prédictions changées` = sum(m$predict(X_test) != pred_test))
+}))
+tab(res_priors, digits = 3)
+```
+
+Les classes étant presque équilibrées
+(`r pct(mean(y_app == "yes"))` de malades), passer des priors proportionnels
+aux priors uniformes ne modifie que
+`r pl(res_priors["Uniformes", "Prédictions changées"], "prédiction")` du test.
+Le choix des priors compte davantage dans un **diagnostic médical** : un faux
+négatif (malade non détecté) est bien plus grave qu'un faux positif, qui
+mène seulement à des examens complémentaires. Augmenter le prior de la
+maladie déplace la frontière de décision : avec 0,3 / 0,7, la sensibilité
+passe de `r pct(res_priors[1, "Sensibilité"])` à
+`r pct(res_priors[3, "Sensibilité"])` et la spécificité de
+`r pct(res_priors[1, "Spécificité"])` à `r pct(res_priors[3, "Spécificité"])`.
+C'est le même compromis que de baisser le seuil sur la courbe ROC.
+
+## 9. Vérifications : `MASS::lda` et `MASS::qda`
+
+### Mêmes résultats que `MASS::lda`
+
+On vérifie que `adlSISE` donne les mêmes résultats que la référence
+`MASS::lda` sur les mêmes données : mêmes variables (recodées en indicatrices
+avec `Encodeur`, comme le fait `ADL`) et mêmes probabilités a priori
 (proportions de l'apprentissage, valeur par défaut de `lda`).
 
 ```{r lda}
-# mêmes colonnes numériques que celles utilisées par ADL
 enc <- Encodeur$new()
 M_app  <- enc$fit_transform(X_app)
 M_test <- enc$transform(X_test)
@@ -274,35 +562,63 @@ colonnes <- meilleur$selected_variables
 ajust_lda <- MASS::lda(M_app[, colonnes, drop = FALSE], grouping = y_app)
 pred_lda <- predict(ajust_lda, M_test[, colonnes, drop = FALSE])
 
-proba_adl <- unname(meilleur$predict_proba(X_test))
-ecart_proba <- max(abs(unname(pred_lda$posterior) - proba_adl))
+ecart_proba <- max(abs(unname(pred_lda$posterior) - unname(proba)))
 memes_classes <- all(as.character(pred_lda$class) == as.character(pred_test))
 ecart_proba
 memes_classes
 ```
 
 Sur les `r nrow(test)` patients du test, l'écart maximal entre les
-probabilités a posteriori de `ADL` et de `lda` est de
-`r format(ecart_proba, digits = 3)` et les classes prédites sont
+probabilités a posteriori de `ADL` et de `lda` est
+`r if (ecart_proba < 1e-10) "inférieur à 10<sup>-10</sup> (erreur d'arrondi machine)" else paste("de", format(ecart_proba, digits = 3))`
+et les classes prédites sont
 `r if (memes_classes) "identiques" else "différentes"` pour tous les patients.
 
-## 6. Interprétation
+### L'hypothèse d'égalité des covariances : comparaison avec `MASS::qda`
 
-### Qualité globale : lambda de Wilks et F de Rao
+L'ADL suppose la **même matrice de covariance dans chaque classe**.
+L'analyse discriminante quadratique (`MASS::qda`) estime une matrice par
+classe et lève cette hypothèse. Si les covariances étaient très différentes,
+la QDA devrait mieux prédire.
+
+```{r qda}
+ajust_qda <- tryCatch(MASS::qda(M_app[, colonnes, drop = FALSE], grouping = y_app),
+                      error = function(e) conditionMessage(e))
+qda_ok <- !is.character(ajust_qda)
+if (qda_ok) {
+  err_qda_test <- mean(predict(ajust_qda, M_test[, colonnes, drop = FALSE])$class != y_test)
+  # leave-one-out sur l'apprentissage (option CV = TRUE de MASS)
+  loo_qda <- mean(MASS::qda(M_app[, colonnes, drop = FALSE], y_app, CV = TRUE)$class != y_app)
+  loo_lda <- mean(MASS::lda(M_app[, colonnes, drop = FALSE], y_app, CV = TRUE)$class != y_app)
+  tab(data.frame(Méthode = c("ADL (covariance commune)", "QDA (une covariance par classe)"),
+                 `Erreur leave-one-out` = c(loo_lda, loo_qda),
+                 `Erreur test` = c(erreur_test, err_qda_test), check.names = FALSE))
+} else {
+  ajust_qda
+}
+```
+
+`r if (!qda_ok) "La QDA ne peut pas être estimée ici (une matrice de covariance de classe n'est pas inversible), ce qui illustre déjà son principal défaut : elle demande beaucoup plus de paramètres." else if (loo_qda >= loo_lda) paste0("La QDA fait **moins bien** que l'ADL (", pct(loo_qda), " contre ", pct(loo_lda), " en leave-one-out, ", pct(err_qda_test), " contre ", pct(erreur_test), " sur le test). Avec ", length(colonnes), " variables, elle estime deux matrices de covariance (", 2 * length(colonnes) * (length(colonnes) + 1) / 2, " paramètres) sur ", nrow(X_app), " patients et sur-apprend. L'hypothèse de covariance commune n'est sans doute pas exactement vraie, mais elle **ne pénalise pas la prédiction** : l'ADL est le meilleur compromis ici.") else paste0("La QDA fait mieux que l'ADL (", pct(loo_qda), " contre ", pct(loo_lda), " en leave-one-out) : les covariances des deux classes diffèrent probablement, et l'hypothèse de l'ADL est discutable sur ces données.")`
+
+## 10. Interprétation
+
+### Qualité globale : lambda de Wilks, F de Rao, khi-deux de Bartlett
 
 ```{r wilks}
 w <- meilleur$wilks
 unlist(w)
 ```
 
-Le lambda de Wilks du modèle « `r nom_meilleur` » vaut `r num(w$lambda, 4)` : plus
-il est proche de 0, plus les classes sont séparées par les variables, plus il
-est proche de 1, moins elles le sont. Le F de Rao vaut `r num(w$F, 2)` avec
-`r w$df1` et `r num(w$df2, 1)` degrés de liberté
-(p-value `r format(w$p_value, digits = 3)`), et le khi-deux de Bartlett
-`r num(w$bartlett, 2)` (p-value `r format(w$bartlett_p_value, digits = 3)`) : les
-classes « malade » et « sain » diffèrent de façon significative sur
-l'ensemble des variables.
+Le lambda de Wilks du modèle « `r nom_meilleur` » vaut
+`r num(w$lambda, 4)` : c'est le rapport des déterminants des covariances
+intra-classes et totale. Plus il est proche de 0, plus les classes sont
+séparées ; proche de 1, elles ne le sont pas. Le F de Rao vaut
+`r num(w$F, 2)` avec `r num(w$df1, 0)` et `r num(w$df2, 0)` degrés de
+liberté (p-value `r pval(w$p_value)`), et le khi-deux de Bartlett
+`r num(w$bartlett, 2)` (p-value `r pval(w$bartlett_p_value)`) : les classes
+« malade » et « sain » diffèrent de façon très significative sur l'ensemble
+des variables.
+`r if (nlevels(y_app) == 2) "Avec **deux classes, le F de Rao est exact** (il coïncide avec le test du T² de Hotelling) ; il n'est approché que pour 4 classes ou plus, avec au moins 3 variables. Le khi-deux de Bartlett, lui, reste une approximation pour grands échantillons." else ""`
 
 ### Pertinence de chaque variable
 
@@ -312,7 +628,7 @@ petit, plus la variable apporte), la statistique F et sa p-value.
 
 ```{r variable-tests}
 vt <- meilleur$variable_tests
-knitr::kable(vt[order(-vt$F), ], digits = 4)
+tab(vt[order(-vt$F), ])
 ```
 
 ```{r graphique-F, fig.cap="Statistique F de chaque variable (bleu : significative à 5 %)."}
@@ -330,31 +646,32 @@ par(op)
 
 Sur les `r nrow(vt)` variables du modèle, `r sum(vt$p.value < 0.05)` sont
 significatives à 5 %. Les plus discriminantes (F le plus grand) sont
-`r paste(utils::head(rownames(vt)[order(-vt$F)], 3), collapse = ", ")`. Ces tests
-sont *partiels* : ils mesurent ce que chaque variable apporte **en plus des
-autres**, donc deux variables corrélées peuvent paraître peu utiles alors
-qu'elles le sont chacune isolément.
+`r paste(utils::head(rownames(vt)[order(-vt$F)], 3), collapse = ", ")`. Ces
+tests sont *partiels* : ils mesurent ce que chaque variable apporte **en plus
+des autres**. Deux variables corrélées peuvent donc paraître peu utiles
+alors qu'elles le sont chacune isolément.
+`r non_signif_sel <- intersect(modeles[["Forward"]]$selected_variables, rownames(vt)[vt$p.value >= 0.05]); if (length(non_signif_sel) > 0) paste0("C'est pourquoi la sélection forward retient des variables (", paste(non_signif_sel, collapse = ", "), ") qui ne sont pas significatives dans ce tableau, où toutes les autres variables sont présentes.") else ""`
 
 ### Coefficients (fonctions de classement)
 
-`$coefficients` contient une fonction de classement par classe : un patient est
-affecté à la classe dont le score est le plus élevé. Comme les probabilités a
-posteriori sont obtenues par softmax des scores, la **différence des
-coefficients** « yes » − « no » est directement la contribution de la variable
-au logarithme du rapport de chances (*odds*) de maladie.
+`$coefficients` contient une fonction de classement par classe : un patient
+est affecté à la classe dont le score est le plus élevé. Comme les
+probabilités a posteriori sont obtenues par softmax des scores, la
+**différence des coefficients** « yes » − « no » est directement la
+contribution de la variable au logarithme de la cote de maladie
+(*log-odds*) ; son exponentielle est un **rapport de cotes**.
 
 ```{r coefficients}
 coef <- meilleur$coefficients
 tab_coef <- data.frame(no = coef[, "no"], yes = coef[, "yes"],
                        `yes - no` = coef[, "yes"] - coef[, "no"],
-                       `odds ratio` = exp(coef[, "yes"] - coef[, "no"]),
+                       `rapport de cotes` = exp(coef[, "yes"] - coef[, "no"]),
                        check.names = FALSE)
-knitr::kable(tab_coef, digits = 4)
+tab(tab_coef)
 ```
 
 ```{r exemples-coef, include=FALSE}
 # un exemple numérique et un exemple de variable qualitative recodée
-categories <- Filter(Negate(is.null), enc$categories)
 ecart <- tab_coef[["yes - no"]]; names(ecart) <- rownames(tab_coef)
 est_indicatrice <- function(nom) any(vapply(names(categories),
                                             function(v) startsWith(nom, paste0(v, "_")), logical(1)))
@@ -369,80 +686,55 @@ ex_mod <- sub(paste0("^", ex_var, "_"), "", ex_indic)
 ex_num <- numer[which.max(abs(ecart[numer]))]
 ```
 
-**Lire une variable numérique.** Pour `r ex_num`, la différence « yes − no » est
-de `r num(ecart[ex_num], 4)` : à valeurs égales des autres variables, une
-unité de plus multiplie les chances de maladie par `r num(exp(ecart[ex_num]), 3)`
-(le signe indique le sens de l'effet). Les coefficients dépendent de l'unité
-de la variable : on ne compare pas directement `age`, `chol` et `oldpeak`
-sans tenir compte de leurs échelles.
+**Lire une variable numérique.** Pour `` `r ex_num` ``, la différence
+« yes − no » est de `r num(ecart[ex_num], 4)` : à valeurs égales des autres
+variables, une unité de plus multiplie la cote de maladie par
+`r num(exp(ecart[ex_num]), 3)`
+(`r if (ecart[ex_num] > 0) "elle augmente le risque" else "elle diminue le risque"`).
+Les coefficients dépendent de l'unité de la variable : on ne compare pas
+directement `age`, `chol` et `oldpeak` sans tenir compte de leurs échelles.
 
 **Lire une variable qualitative.** Une variable qualitative est recodée en
 indicatrices 0/1, une par modalité, **sauf la modalité de référence** (la
-première, `r ex_ref` pour `r ex_var`). Le coefficient de `r ex_indic` donne l'effet de
-la modalité `r ex_mod` *par rapport à* la référence `r ex_ref` : sa différence
-« yes − no » est de `r num(ecart[ex_indic], 4)`, soit un rapport de chances de
-`r num(exp(ecart[ex_indic]), 3)` pour un patient `r ex_mod` par rapport à un patient
-`r ex_ref`, toutes choses égales par ailleurs. Changer de modalité de
-référence changerait les coefficients, pas les prédictions.
-
-### Historique de la sélection de variables
-
-```{r historique}
-cat("Forward :\n")
-knitr::kable(modeles[["Forward"]]$selection_history, digits = 4, row.names = FALSE)
-cat("\nBackward :\n")
-h_back <- modeles[["Backward"]]$selection_history
-if (is.null(h_back)) cat("Aucune variable retirée.\n") else
-  knitr::kable(h_back, digits = 4, row.names = FALSE)
-```
-
-Le forward ajoute `r nrow(modeles[["Forward"]]$selection_history)` variables
-une à une (celle qui améliore le plus le lambda de Wilks, tant que sa p-value
-reste sous 0,05). Le backward part de toutes les variables et en retire
-`r nrow(h_back)`, de la moins utile à la plus utile. Les deux méthodes
-conservent `r length(modeles[["Forward"]]$selected_variables)` et
-`r length(modeles[["Backward"]]$selected_variables)` variables ;
-`r length(intersect(modeles[["Forward"]]$selected_variables, modeles[["Backward"]]$selected_variables))`
-sont communes aux deux listes.
-
-**Un résultat à nuancer.** La sélection réduit le modèle à
-`r comparaison[["Nb de variables retenues"]][2]` variables sans changer l'erreur de
-test, ce qui est un avantage pour l'interprétation. Mais son erreur de validation
-croisée (`r pct(comparaison[["Erreur validation croisée"]][2])` pour forward,
-`r pct(comparaison[["Erreur validation croisée"]][3])` pour backward) est
-**plus élevée** que celle du modèle complet
-(`r pct(comparaison[["Erreur validation croisée"]][1])`) : sur ces données, la
-sélection n'améliore pas la prédiction, elle simplifie seulement le modèle.
+première). Le coefficient de `` `r ex_indic` `` donne l'effet de la modalité
+« `r ex_mod` » de `` `r ex_var` `` *par rapport à* la référence
+« `r ex_ref` » : sa différence « yes − no » est de `r num(ecart[ex_indic], 4)`,
+soit un rapport de cotes de `r num(exp(ecart[ex_indic]), 3)` entre un patient
+de modalité « `r ex_mod` » et un patient de modalité « `r ex_ref` », toutes
+choses égales par ailleurs. Changer de modalité de référence changerait les
+coefficients, pas les prédictions.
 
 ### Limites de la méthode
 
 - **Normalité** : l'analyse discriminante linéaire suppose que, dans chaque
   classe, les variables suivent une loi normale. Des variables comme `ca` (un
-  comptage de 0 à 3), `oldpeak` (positive, souvent proche de 0) ou `chol` sont loin de
-  cette hypothèse.
-- **Covariances égales** : la même matrice de covariance est supposée pour les
-  deux classes. Ici, rien n'a été testé : c'est une hypothèse, pas un fait
-  vérifié.
+  comptage de 0 à 3), `oldpeak` (positive, souvent proche de 0) ou `chol`
+  sont loin de cette hypothèse.
+- **Covariances égales** : `r if (qda_ok && loo_qda >= loo_lda) "non testée formellement, mais la comparaison avec la QDA (section 9) montre que lever l'hypothèse n'améliore pas la prédiction." else "non testée formellement ; la comparaison avec la QDA (section 9) invite à la prudence."`
 - **Variables qualitatives codées en 0/1** : elles sont traitées comme des
   variables numériques dans un modèle prévu pour des variables continues.
   L'hypothèse de normalité ne peut pas y être vraie ; la méthode reste
-  utilisable, mais ses tests (F, Wilks) sont alors approximatifs.
+  utilisable, mais ses tests (F, Wilks) sont alors approximatifs. La
+  sélection, qui travaille indicatrice par indicatrice, regroupe des
+  modalités sans le dire (section 5).
 - **Modalités rares** : une modalité très rare (comme `st_t_abnormality`)
-  peut rendre le modèle instable, d'où le regroupement fait plus haut.
+  donne un coefficient instable, d'où le regroupement fait plus haut.
 - **Valeurs manquantes** : les lignes incomplètes ont été retirées, ce qui
   suppose qu'elles ne sont pas systématiquement différentes des autres.
 
-## 7. Conclusion
+## 11. Conclusion
 
 Sur les `r nrow(coeur)` patients complets de la base de Cleveland, l'analyse
-discriminante linéaire de `adlSISE` prédit la présence d'une maladie cardiaque
-avec un taux d'erreur de `r pct(erreur_test)` sur un jeu de test de
-`r nrow(test)` patients, et d'environ `r pct(cv_meilleur$error, 0)` par validation
-croisée, estimation plus prudente. Les prédictions coïncident avec celles de
-`MASS::lda` (écart maximal des probabilités :
-`r format(ecart_proba, digits = 3)`). Les trois variantes (sans sélection, forward,
-backward) ont la même erreur de test ; la sélection permet d'obtenir un
-modèle plus simple, mais n'améliore pas la prédiction. Les limites de
+discriminante linéaire de `adlSISE` prédit la présence d'une maladie
+cardiaque avec une erreur d'environ **`r pct(mean(cv_meilleur), 0)`** en
+validation croisée répétée (estimation prudente) et de
+`r pct(erreur_test)` sur un jeu de test de `r nrow(test)` patients
+(AUC = `r num(auc, 3)`). Le modèle retenu est « `r nom_meilleur` » :
+`r if (nom_meilleur == "Sans sélection") "la sélection forward ou backward (qui donnent ici le même modèle) simplifie le modèle mais augmente l'erreur de validation croisée de façon stable d'une répétition à l'autre ; on garde donc toutes les variables." else "la sélection donne un modèle plus simple sans perte de performance significative."`
+Les prédictions coïncident avec celles de `MASS::lda`.
+`r if (qda_ok && loo_qda >= loo_lda) "La QDA ne fait pas mieux, ce qui conforte l'hypothèse de covariance commune pour la prédiction." else "La comparaison avec la QDA invite à vérifier l'hypothèse de covariance commune."`
+Pour un usage médical, il faudrait privilégier la sensibilité, en augmentant
+le prior de la maladie ou en baissant le seuil de décision. Les limites de
 l'étude sont la taille modeste du test, les hypothèses de normalité non
 vérifiées et l'élimination des lignes incomplètes.
 

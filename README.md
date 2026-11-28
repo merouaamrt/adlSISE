@@ -133,6 +133,14 @@ model$fit(X, wine$class)
 model$summary()
 ```
 
+## Case study
+
+A complete worked example on `heart_disease` (in French): train/test split,
+model choice by repeated cross-validation, ROC curve, priors, comparison
+with `MASS::lda` and `MASS::qda`, and interpretation of every output:
+[etude_de_cas/etude_de_cas.md](etude_de_cas/etude_de_cas.md)
+(source: [etude_de_cas.Rmd](etude_de_cas/etude_de_cas.Rmd)).
+
 ## The Shiny application
 
 ```r

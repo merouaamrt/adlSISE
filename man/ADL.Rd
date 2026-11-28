@@ -12,6 +12,50 @@ automatically recoded into 0/1 dummy variables with \link{Encodeur}.
 Optional forward or backward stepwise selection keeps only the
 variables that are significant according to Wilks' lambda F tests.
 }
+\section{Interpreting the results}{
+
+\itemize{
+\item \strong{Classification functions} (\verb{$coefficients}, \verb{$print()}). Each class
+\eqn{k} has a linear score \eqn{a_{0k} + a_k^\top x}; an observation is
+assigned to the class with the highest score. The constant includes the
+log of the prior probability. Only differences between classes matter:
+with two classes, the difference of the two columns is the contribution
+of each variable to the log-odds of the second class. Coefficients
+depend on the units of the variables. For a qualitative variable, each
+dummy coefficient is the effect of that level compared with the
+reference (first) level.
+\item \strong{Wilks' lambda} (\verb{$wilks$lambda}) is the ratio
+\eqn{\det(W) / \det(V)} of the within-class and total covariance
+determinants. It lies between 0 and 1: the closer to 0, the better the
+classes are separated.
+\item \strong{Rao's F} (\verb{$wilks$F}, \code{df1}, \code{df2}, \code{p_value}) turns lambda into an
+F statistic testing the null hypothesis that all class means are equal.
+A small p-value means the variables, taken together, discriminate the
+classes. The F is exact when there are 2 or 3 classes, or 1 or 2
+variables, and approximate otherwise.
+\item \strong{Bartlett's chi-squared} (\verb{$wilks$bartlett}) is a large-sample
+alternative to Rao's F for the same hypothesis.
+\item \strong{Tests for each variable} (\verb{$variable_tests}): \code{Wilks.L} is the Wilks'
+lambda of the model without the variable, \code{Partial.L} the partial lambda
+(lambda with / lambda without the variable; the smaller, the more the
+variable adds), \code{F} and \code{p.value} test whether the variable improves the
+discrimination \strong{given all the other variables}. Two correlated
+variables can each look useless in these partial tests.
+\item \strong{Variable selection} (\verb{$selection_history}): each row is one step,
+with the variable added (forward) or removed (backward), the Wilks'
+lambda of the new model, the partial R-squared and the F test used by
+the stopping rule.
+\item \strong{Confusion matrix} (\verb{$confusion}): rows are the observed classes and
+columns the predicted ones; the diagonal counts the correct predictions.
+The error rate is 1 minus the trace divided by the number of
+observations.
+\item \strong{Error rates}: the resubstitution error (on the training data,
+shown by \verb{$summary()}) is optimistic. \verb{$cross_validate()} gives a more
+honest estimate, as each observation is predicted by a model that has
+not seen it; a separate test sample is the other option.
+}
+}
+
 \examples{
 model <- ADL$new()
 model$fit(iris[, 1:4], iris$Species)
@@ -34,6 +78,13 @@ model2$selected_variables
 
 # stratified 5-fold cross-validation
 model$cross_validate(iris[, 1:4], iris$Species, folds = 5, seed = 1)$accuracy
+
+# discriminant axes: 3 classes give 2 axes, 2 classes a single axis
+model$eigenvalues / sum(model$eigenvalues)
+head(model$coordinates)
+model$plot()
+two <- droplevels(iris[iris$Species != "setosa", ])
+ADL$new()$fit(two[, 1:4], two$Species)$plot()
 }
 \section{Active bindings}{
   \if{html}{\out{<div class="r6-active-bindings">}}
@@ -64,6 +115,17 @@ variable selection, or \code{NULL} when no selection was done (read-only).}
 
     \item{\code{confusion}}{Confusion matrix (a \code{table}) of the observed classes
 versus the classes predicted on the training data (read-only).}
+
+    \item{\code{eigenvalues}}{Named numeric vector of the eigenvalues of
+\eqn{W^{-1}B} (one per discriminant axis, at most
+\eqn{\min(p, K - 1)}), where \eqn{B} is the between-class covariance
+matrix. Divided by their sum, they give the share of the discriminating
+power of each axis (read-only).}
+
+    \item{\code{coordinates}}{Matrix of the coordinates of the training
+observations on the discriminant axes (one row per observation, one
+column per axis). The axes are scaled so that the within-class variance
+on each axis is 1, as in \code{MASS::lda()} (read-only).}
   }
   \if{html}{\out{</div>}}
 }
@@ -77,6 +139,7 @@ versus the classes predicted on the training data (read-only).}
     \item \href{#method-ADL-score}{\code{ADL$score()}}
     \item \href{#method-ADL-cross_validate}{\code{ADL$cross_validate()}}
     \item \href{#method-ADL-summary}{\code{ADL$summary()}}
+    \item \href{#method-ADL-plot}{\code{ADL$plot()}}
     \item \href{#method-ADL-print}{\code{ADL$print()}}
     \item \href{#method-ADL-clone}{\code{ADL$clone()}}
   }
@@ -257,6 +320,37 @@ variable, selection steps and confusion matrix.
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{...}}{Not used.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The \code{ADL} object itself, invisibly.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-ADL-plot"></a>}}
+\if{latex}{\out{\hypertarget{method-ADL-plot}{}}}
+\subsection{\code{ADL$plot()}}{
+  Plot the training observations on the
+discriminant axes. With 2 or more axes (3 or more
+classes and 2 or more variables), the observations are
+drawn on the first two axes, coloured by class, with the
+class centres. With a single axis (2 classes), the
+distribution of each class on that axis is drawn as a
+density curve. Axis labels give the share of the
+discriminating power of each axis (eigenvalue divided by
+the sum of the eigenvalues).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ADL$plot(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Further graphical parameters passed to
+\code{\link[graphics:plot]{graphics::plot()}}, for example \code{main} or \code{cex}.}
     }
     \if{html}{\out{</div>}}
   }
