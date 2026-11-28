@@ -12,6 +12,50 @@ automatically recoded into 0/1 dummy variables with \link{Encodeur}.
 Optional forward or backward stepwise selection keeps only the
 variables that are significant according to Wilks' lambda F tests.
 }
+\section{Interpreting the results}{
+
+\itemize{
+\item \strong{Classification functions} (\verb{$coefficients}, \verb{$print()}). Each class
+\eqn{k} has a linear score \eqn{a_{0k} + a_k^\top x}; an observation is
+assigned to the class with the highest score. The constant includes the
+log of the prior probability. Only differences between classes matter:
+with two classes, the difference of the two columns is the contribution
+of each variable to the log-odds of the second class. Coefficients
+depend on the units of the variables. For a qualitative variable, each
+dummy coefficient is the effect of that level compared with the
+reference (first) level.
+\item \strong{Wilks' lambda} (\verb{$wilks$lambda}) is the ratio
+\eqn{\det(W) / \det(V)} of the within-class and total covariance
+determinants. It lies between 0 and 1: the closer to 0, the better the
+classes are separated.
+\item \strong{Rao's F} (\verb{$wilks$F}, \code{df1}, \code{df2}, \code{p_value}) turns lambda into an
+F statistic testing the null hypothesis that all class means are equal.
+A small p-value means the variables, taken together, discriminate the
+classes. The F is exact when there are 2 or 3 classes, or 1 or 2
+variables, and approximate otherwise.
+\item \strong{Bartlett's chi-squared} (\verb{$wilks$bartlett}) is a large-sample
+alternative to Rao's F for the same hypothesis.
+\item \strong{Tests for each variable} (\verb{$variable_tests}): \code{Wilks.L} is the Wilks'
+lambda of the model without the variable, \code{Partial.L} the partial lambda
+(lambda with / lambda without the variable; the smaller, the more the
+variable adds), \code{F} and \code{p.value} test whether the variable improves the
+discrimination \strong{given all the other variables}. Two correlated
+variables can each look useless in these partial tests.
+\item \strong{Variable selection} (\verb{$selection_history}): each row is one step,
+with the variable added (forward) or removed (backward), the Wilks'
+lambda of the new model, the partial R-squared and the F test used by
+the stopping rule.
+\item \strong{Confusion matrix} (\verb{$confusion}): rows are the observed classes and
+columns the predicted ones; the diagonal counts the correct predictions.
+The error rate is 1 minus the trace divided by the number of
+observations.
+\item \strong{Error rates}: the resubstitution error (on the training data,
+shown by \verb{$summary()}) is optimistic. \verb{$cross_validate()} gives a more
+honest estimate, as each observation is predicted by a model that has
+not seen it; a separate test sample is the other option.
+}
+}
+
 \examples{
 model <- ADL$new()
 model$fit(iris[, 1:4], iris$Species)

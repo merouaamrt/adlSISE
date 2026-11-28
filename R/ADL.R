@@ -31,6 +31,46 @@ NULL
 #' @field confusion Confusion matrix (a `table`) of the observed classes
 #'   versus the classes predicted on the training data (read-only).
 #'
+#' @section Interpreting the results:
+#' * **Classification functions** (`$coefficients`, `$print()`). Each class
+#'   \eqn{k} has a linear score \eqn{a_{0k} + a_k^\top x}; an observation is
+#'   assigned to the class with the highest score. The constant includes the
+#'   log of the prior probability. Only differences between classes matter:
+#'   with two classes, the difference of the two columns is the contribution
+#'   of each variable to the log-odds of the second class. Coefficients
+#'   depend on the units of the variables. For a qualitative variable, each
+#'   dummy coefficient is the effect of that level compared with the
+#'   reference (first) level.
+#' * **Wilks' lambda** (`$wilks$lambda`) is the ratio
+#'   \eqn{\det(W) / \det(V)} of the within-class and total covariance
+#'   determinants. It lies between 0 and 1: the closer to 0, the better the
+#'   classes are separated.
+#' * **Rao's F** (`$wilks$F`, `df1`, `df2`, `p_value`) turns lambda into an
+#'   F statistic testing the null hypothesis that all class means are equal.
+#'   A small p-value means the variables, taken together, discriminate the
+#'   classes. The F is exact when there are 2 or 3 classes, or 1 or 2
+#'   variables, and approximate otherwise.
+#' * **Bartlett's chi-squared** (`$wilks$bartlett`) is a large-sample
+#'   alternative to Rao's F for the same hypothesis.
+#' * **Tests for each variable** (`$variable_tests`): `Wilks.L` is the Wilks'
+#'   lambda of the model without the variable, `Partial.L` the partial lambda
+#'   (lambda with / lambda without the variable; the smaller, the more the
+#'   variable adds), `F` and `p.value` test whether the variable improves the
+#'   discrimination **given all the other variables**. Two correlated
+#'   variables can each look useless in these partial tests.
+#' * **Variable selection** (`$selection_history`): each row is one step,
+#'   with the variable added (forward) or removed (backward), the Wilks'
+#'   lambda of the new model, the partial R-squared and the F test used by
+#'   the stopping rule.
+#' * **Confusion matrix** (`$confusion`): rows are the observed classes and
+#'   columns the predicted ones; the diagonal counts the correct predictions.
+#'   The error rate is 1 minus the trace divided by the number of
+#'   observations.
+#' * **Error rates**: the resubstitution error (on the training data,
+#'   shown by `$summary()`) is optimistic. `$cross_validate()` gives a more
+#'   honest estimate, as each observation is predicted by a model that has
+#'   not seen it; a separate test sample is the other option.
+#'
 #' @examples
 #' model <- ADL$new()
 #' model$fit(iris[, 1:4], iris$Species)
