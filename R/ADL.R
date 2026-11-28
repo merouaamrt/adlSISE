@@ -136,6 +136,9 @@ ADL <- R6::R6Class("ADL",
                            indices <- sort(
                              decomposition$pivot[seq_len(decomposition$rank)]
                            )
+                           retirees <- colnames(M)[-indices]
+                           message("Variable(s) colineaire(s) retiree(s) avant la selection : ",
+                                   paste(retirees, collapse = ", "), ".")
 
                            M <- M[, indices, drop = FALSE]
                          }

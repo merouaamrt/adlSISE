@@ -10,9 +10,9 @@ test_that("Forward gere les variables redondantes", {
   # Modele avec selection forward
   modele <- ADL$new(selection = "forward")
 
-  # Le modele devrait pouvoir selectionner
-  # des variables sans planter
-  expect_silent(modele$fit(X, y))
+  # Le modele doit selectionner des variables sans planter,
+  # en signalant la colonne redondante retiree
+  expect_message(modele$fit(X, y), "colineaire")
 
   # Verification des variables retenues
   expect_gt(length(modele$selected_variables), 0)
@@ -30,7 +30,7 @@ test_that("Backward gere les variables redondantes", {
 
   # Modele avec variable redondante
   modele <- ADL$new(selection = "backward")
-  expect_silent(modele$fit(X, y))
+  expect_message(modele$fit(X, y), "colineaire")
 
   # Modele de reference sans doublon
   reference <- ADL$new(selection = "backward")
@@ -106,4 +106,13 @@ test_that("fast backward selection matches the determinant-based computation", {
     expect_identical(rapide$selected, ref$selected)
     expect_equal(rapide$history$F, ref$F, tolerance = 1e-8)
   }
+})
+
+test_that("collinear columns removed before selection are reported by name", {
+  Xc <- cbind(iris[, 1:4], double = 2 * iris$Sepal.Length, k = 1)
+  expect_message(m <- ADL$new(selection = "backward")$fit(Xc, iris$Species),
+                 "colineaire.*double, k")
+  expect_false(any(c("double", "k") %in% m$selected_variables))
+  # pas de message quand aucune colonne n'est retiree
+  expect_no_message(ADL$new(selection = "forward")$fit(iris[, 1:4], iris$Species))
 })
