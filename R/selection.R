@@ -58,6 +58,13 @@ forward_selection <- function(W, V, n, K, alpha = 0.05) {
 
 
 
+# Inverse d'une matrice symetrique privee de sa ligne et colonne j,
+# calculee a partir de l'inverse complete A (complement de Schur) : O(q^2) au lieu de O(q^3)
+#' @noRd
+inverse_sans <- function(A, j) {
+  A[-j, -j, drop = FALSE] - tcrossprod(A[-j, j]) / A[j, j]
+}
+
 # Selection backward (livre PADL, p. 94-96)
 # On retire a chaque etape la variable de plus petit F, tant que p-value > alpha
 #' @noRd
@@ -69,25 +76,18 @@ backward_selection <- function(W, V, n, K, alpha = 0.05) {
 
   gardees <- seq_len(p)                    # on part de toutes les variables
   lambda <- lambda_subset(Wb, Vb, gardees)
+  # inverses de Wb et Vb restreintes aux variables gardees, mises a jour a chaque retrait
+  Wi <- chol2inv(chol(Wb))
+  Vi <- chol2inv(chol(Vb))
   historique <- NULL
 
   while (length(gardees) > 0) {
     q <- length(gardees)
 
-    # lambda du modele si on retire chaque variable
-
-
-    # Retirer temporairement chaque variable candidate
-    # avec une indexation directe
-    lambda_sans <- vapply(
-      gardees,
-      function(j) {
-        restantes <- gardees[gardees != j]
-        lambda_subset(Wb, Vb, restantes)
-      },
-      numeric(1)
-    )
-
+    # lambda du modele si on retire chaque variable, sans recalculer de determinant :
+    # lambda sans j = lambda / lambda partiel de j, avec
+    # lambda partiel = diag(Vb^-1) / diag(Wb^-1) (comme dans variable_tests())
+    lambda_sans <- lambda * diag(Wi) / diag(Vi)
 
     F_val <- (n - K - q + 1) / (K - 1) * (lambda_sans / lambda - 1)
     p_val <- stats::pf(F_val, K - 1, n - K - q + 1, lower.tail = FALSE)
@@ -105,6 +105,8 @@ backward_selection <- function(W, V, n, K, alpha = 0.05) {
     ))
     lambda <- lambda_sans[pire]
     gardees <- gardees[-pire]
+    Wi <- inverse_sans(Wi, pire)
+    Vi <- inverse_sans(Vi, pire)
   }
 
   list(selected = noms[gardees], history = historique)

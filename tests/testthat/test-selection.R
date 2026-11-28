@@ -80,3 +80,30 @@ test_that("La selection est stable si on change l'ordre des colonnes", {
     )
   }
 })
+
+test_that("fast backward selection matches the determinant-based computation", {
+  # reference : lambda de chaque sous-modele recalcule par determinants
+  backward_ref <- function(W, V, n, K, alpha) {
+    Wb <- (n - K) / n * W; Vb <- (n - 1) / n * V
+    gardees <- seq_len(ncol(W)); lambda <- lambda_subset(Wb, Vb, gardees); F_hist <- NULL
+    while (length(gardees) > 0) {
+      q <- length(gardees)
+      l_sans <- vapply(gardees, function(j) lambda_subset(Wb, Vb, setdiff(gardees, j)), numeric(1))
+      F_val <- (n - K - q + 1) / (K - 1) * (l_sans / lambda - 1)
+      pire <- which.min(F_val)
+      if (stats::pf(F_val[pire], K - 1, n - K - q + 1, lower.tail = FALSE) <= alpha) break
+      F_hist <- c(F_hist, F_val[pire]); lambda <- l_sans[pire]; gardees <- gardees[-pire]
+    }
+    list(selected = colnames(W)[gardees], F = F_hist)
+  }
+  M <- Encodeur$new()$fit_transform(wine[names(wine) != "class"])
+  g <- as.integer(wine$class); n <- nrow(M); K <- 3
+  mu <- rowsum(M, g) / tabulate(g)
+  W <- crossprod(M - mu[g, ]) / (n - K); V <- stats::cov(M)
+  for (alpha in c(0.05, 0.001)) {
+    rapide <- backward_selection(W, V, n, K, alpha)
+    ref <- backward_ref(W, V, n, K, alpha)
+    expect_identical(rapide$selected, ref$selected)
+    expect_equal(rapide$history$F, ref$F, tolerance = 1e-8)
+  }
+})
