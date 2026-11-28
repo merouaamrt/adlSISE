@@ -504,6 +504,8 @@ ADL <- R6::R6Class("ADL",
                        }
                        if (is.matrix(X)) X <- as.data.frame(X)
                        if (!is.data.frame(X)) stop("X doit etre un data.frame.")
+                       if (nrow(X) == 0) stop("X ne contient aucune observation a classer.",
+                                              call. = FALSE)
                        manquantes <- setdiff(private$FVarNames, colnames(X))
                        if (length(manquantes) > 0) {
                          stop("Colonnes absentes de X : ", paste(manquantes, collapse = ", "))

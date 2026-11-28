@@ -44,3 +44,9 @@ test_that("invalid arguments are rejected", {
   expect_error(ADL$new()$fit(X, y[1:10]))
   expect_error(ADL$new()$predict(X))
 })
+
+test_that("predict on zero rows gives a clear error and no warning", {
+  m <- ADL$new()$fit(X, y)
+  expect_no_warning(expect_error(m$predict(X[0, ]), "aucune observation"))
+  expect_error(m$predict_proba(X[0, ]), "aucune observation")
+})
