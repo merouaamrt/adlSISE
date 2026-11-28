@@ -4,7 +4,7 @@ Version: 0.0.0.9000
 Authors@R: c(
     person("Mounir", "Bekkar", , "mounirbekkar23@gmail.com", role = c("aut", "cre")),
     person("Meroua", "Amirat", role = "aut"),
-    person("Yacine", "Zahi", role = "aut")
+    person("Yassine", "Zahi", role = "aut")
   )
 Description: Implements predictive linear discriminant analysis as an R6
     class. Qualitative predictors are recoded into dummy variables. The
