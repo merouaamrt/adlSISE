@@ -155,9 +155,14 @@ ADL <- R6::R6Class("ADL",
                          }
                          sel <- methode(est$W, est$V, n, K, private$FAlpha)
                          if (length(sel$selected) == 0) {
+                           # le conseil "essayez backward" n'a de sens qu'en forward
+                           conseil <- if (private$FSelection == "forward") {
+                             " : augmentez 'alpha' ou essayez selection = \"backward\"."
+                           } else {
+                             " : augmentez 'alpha' ou utilisez selection = \"none\"."
+                           }
                            stop("Aucune variable n'est significative au seuil alpha = ",
-                                private$FAlpha, " : augmentez 'alpha' ou essayez ",
-                                "selection = \"backward\".", call. = FALSE)
+                                private$FAlpha, conseil, call. = FALSE)
                          }
                          M <- M[, sel$selected, drop = FALSE]
                          est <- private$estimate(M, g, n_k, pi_k, K, classes)

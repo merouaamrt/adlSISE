@@ -50,3 +50,12 @@ test_that("predict on zero rows gives a clear error and no warning", {
   expect_no_warning(expect_error(m$predict(X[0, ]), "aucune observation"))
   expect_error(m$predict_proba(X[0, ]), "aucune observation")
 })
+
+test_that("the 'try backward' advice is only given for forward selection", {
+  set.seed(2)
+  bruit <- data.frame(a = rnorm(60), b = rnorm(60)); cl <- rep(c("u", "v"), 30)
+  expect_error(ADL$new(selection = "forward")$fit(bruit, cl), "essayez selection = \"backward\"")
+  err <- tryCatch(ADL$new(selection = "backward")$fit(bruit, cl), error = conditionMessage)
+  expect_match(err, "Aucune variable n'est significative")
+  expect_false(grepl("backward", err))
+})
