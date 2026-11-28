@@ -78,6 +78,13 @@ model2$selected_variables
 
 # stratified 5-fold cross-validation
 model$cross_validate(iris[, 1:4], iris$Species, folds = 5, seed = 1)$accuracy
+
+# discriminant axes: 3 classes give 2 axes, 2 classes a single axis
+model$eigenvalues / sum(model$eigenvalues)
+head(model$coordinates)
+model$plot()
+two <- droplevels(iris[iris$Species != "setosa", ])
+ADL$new()$fit(two[, 1:4], two$Species)$plot()
 }
 \section{Active bindings}{
   \if{html}{\out{<div class="r6-active-bindings">}}
@@ -108,6 +115,17 @@ variable selection, or \code{NULL} when no selection was done (read-only).}
 
     \item{\code{confusion}}{Confusion matrix (a \code{table}) of the observed classes
 versus the classes predicted on the training data (read-only).}
+
+    \item{\code{eigenvalues}}{Named numeric vector of the eigenvalues of
+\eqn{W^{-1}B} (one per discriminant axis, at most
+\eqn{\min(p, K - 1)}), where \eqn{B} is the between-class covariance
+matrix. Divided by their sum, they give the share of the discriminating
+power of each axis (read-only).}
+
+    \item{\code{coordinates}}{Matrix of the coordinates of the training
+observations on the discriminant axes (one row per observation, one
+column per axis). The axes are scaled so that the within-class variance
+on each axis is 1, as in \code{MASS::lda()} (read-only).}
   }
   \if{html}{\out{</div>}}
 }
@@ -121,6 +139,7 @@ versus the classes predicted on the training data (read-only).}
     \item \href{#method-ADL-score}{\code{ADL$score()}}
     \item \href{#method-ADL-cross_validate}{\code{ADL$cross_validate()}}
     \item \href{#method-ADL-summary}{\code{ADL$summary()}}
+    \item \href{#method-ADL-plot}{\code{ADL$plot()}}
     \item \href{#method-ADL-print}{\code{ADL$print()}}
     \item \href{#method-ADL-clone}{\code{ADL$clone()}}
   }
@@ -301,6 +320,37 @@ variable, selection steps and confusion matrix.
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{...}}{Not used.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The \code{ADL} object itself, invisibly.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-ADL-plot"></a>}}
+\if{latex}{\out{\hypertarget{method-ADL-plot}{}}}
+\subsection{\code{ADL$plot()}}{
+  Plot the training observations on the
+discriminant axes. With 2 or more axes (3 or more
+classes and 2 or more variables), the observations are
+drawn on the first two axes, coloured by class, with the
+class centres. With a single axis (2 classes), the
+distribution of each class on that axis is drawn as a
+density curve. Axis labels give the share of the
+discriminating power of each axis (eigenvalue divided by
+the sum of the eigenvalues).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ADL$plot(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Further graphical parameters passed to
+\code{\link[graphics:plot]{graphics::plot()}}, for example \code{main} or \code{cex}.}
     }
     \if{html}{\out{</div>}}
   }

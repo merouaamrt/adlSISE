@@ -30,6 +30,15 @@ NULL
 #'   variable selection, or `NULL` when no selection was done (read-only).
 #' @field confusion Confusion matrix (a `table`) of the observed classes
 #'   versus the classes predicted on the training data (read-only).
+#' @field eigenvalues Named numeric vector of the eigenvalues of
+#'   \eqn{W^{-1}B} (one per discriminant axis, at most
+#'   \eqn{\min(p, K - 1)}), where \eqn{B} is the between-class covariance
+#'   matrix. Divided by their sum, they give the share of the discriminating
+#'   power of each axis (read-only).
+#' @field coordinates Matrix of the coordinates of the training
+#'   observations on the discriminant axes (one row per observation, one
+#'   column per axis). The axes are scaled so that the within-class variance
+#'   on each axis is 1, as in `MASS::lda()` (read-only).
 #'
 #' @section Interpreting the results:
 #' * **Classification functions** (`$coefficients`, `$print()`). Each class
@@ -93,6 +102,13 @@ NULL
 #'
 #' # stratified 5-fold cross-validation
 #' model$cross_validate(iris[, 1:4], iris$Species, folds = 5, seed = 1)$accuracy
+#'
+#' # discriminant axes: 3 classes give 2 axes, 2 classes a single axis
+#' model$eigenvalues / sum(model$eigenvalues)
+#' head(model$coordinates)
+#' model$plot()
+#' two <- droplevels(iris[iris$Species != "setosa", ])
+#' ADL$new()$fit(two[, 1:4], two$Species)$plot()
 #' @export
 ADL <- R6::R6Class("ADL",
                    public = list(
@@ -226,6 +242,10 @@ ADL <- R6::R6Class("ADL",
                        private$FWilks <- est$wilks
                        private$FVarTests <- est$var_tests
                        private$FCoef <- est$coef
+                       private$FY <- y
+                       axes <- private$discriminant_axes(M, g, est$W, est$mu, n_k)
+                       private$FEigen <- axes$eigenvalues
+                       private$FCoords <- axes$coordinates
                        pred <- max.col(cbind(1, M) %*% est$coef, ties.method = "first")
                        private$FConfusion <- table(observe = y,
                                                    predit = factor(classes[pred], levels = classes))
@@ -436,6 +456,69 @@ ADL <- R6::R6Class("ADL",
                        invisible(self)
                      },
 
+                     #' @description Plot the training observations on the
+                     #'   discriminant axes. With 2 or more axes (3 or more
+                     #'   classes and 2 or more variables), the observations are
+                     #'   drawn on the first two axes, coloured by class, with the
+                     #'   class centres. With a single axis (2 classes), the
+                     #'   distribution of each class on that axis is drawn as a
+                     #'   density curve. Axis labels give the share of the
+                     #'   discriminating power of each axis (eigenvalue divided by
+                     #'   the sum of the eigenvalues).
+                     #' @param ... Further graphical parameters passed to
+                     #'   [graphics::plot()], for example `main` or `cex`.
+                     #' @return The `ADL` object itself, invisibly.
+                     plot = function(...) {
+                       if (!private$FFitted) {
+                         stop("Le modele n'est pas entraine : appelez $fit() d'abord.")
+                       }
+                       Z <- private$FCoords
+                       y <- private$FY
+                       classes <- private$FClasses
+                       couleurs <- grDevices::hcl.colors(length(classes), "Dark 3")
+                       part <- 100 * private$FEigen / sum(private$FEigen)
+                       titre_axe <- function(i) {
+                         sprintf("Axe discriminant %d (%s %%)", i,
+                                 formatC(part[i], format = "f", digits = 1, decimal.mark = ","))
+                       }
+
+                       if (ncol(Z) >= 2) {
+                         # nuage des individus sur les 2 premiers axes + centres de classe
+                         defaut <- list(x = Z[, 1], y = Z[, 2], col = couleurs[y], pch = 19,
+                                        cex = 0.7, xlab = titre_axe(1), ylab = titre_axe(2),
+                                        main = "Individus sur les axes discriminants")
+                         do.call(graphics::plot, utils::modifyList(defaut, list(...)))
+                         centres <- rowsum(Z[, 1:2], y) / tabulate(y)
+                         graphics::points(centres, pch = 23, cex = 2.2, bg = couleurs,
+                                          col = "black", lwd = 2)
+                         graphics::text(centres, labels = classes, pos = 3, font = 2, offset = 0.9)
+                         graphics::legend("topright", legend = classes, col = couleurs,
+                                          pch = 19, bty = "n")
+                       } else {
+                         # un seul axe : densite de chaque classe sur cet axe
+                         z <- Z[, 1]
+                         densites <- lapply(classes, function(k) {
+                           zk <- z[y == k]
+                           if (length(zk) >= 2) stats::density(zk) else NULL
+                         })
+                         hauteur <- max(0, unlist(lapply(densites, function(d) d$y)))
+                         defaut <- list(x = range(z), y = c(0, hauteur * 1.05), type = "n",
+                                        xlab = titre_axe(1), ylab = "Densit\u00e9",
+                                        main = "Distribution des classes sur l'axe discriminant")
+                         do.call(graphics::plot, utils::modifyList(defaut, list(...)))
+                         for (i in seq_along(classes)) {
+                           if (!is.null(densites[[i]])) {
+                             graphics::lines(densites[[i]], col = couleurs[i], lwd = 2)
+                           }
+                           graphics::rug(z[y == classes[i]], col = couleurs[i])
+                           graphics::abline(v = mean(z[y == classes[i]]), col = couleurs[i], lty = 2)
+                         }
+                         graphics::legend("topright", legend = classes, col = couleurs,
+                                          lwd = 2, bty = "n")
+                       }
+                       invisible(self)
+                     },
+
                      #' @description Print a short description of the model and
                      #'   its classification functions.
                      #' @param ... Not used.
@@ -499,6 +582,14 @@ ADL <- R6::R6Class("ADL",
                      confusion = function(value) {
                        if (!missing(value)) private$read_only("confusion")
                        private$FConfusion
+                     },
+                     eigenvalues = function(value) {
+                       if (!missing(value)) private$read_only("eigenvalues")
+                       private$FEigen
+                     },
+                     coordinates = function(value) {
+                       if (!missing(value)) private$read_only("coordinates")
+                       private$FCoords
                      }
                    ),
 
@@ -524,6 +615,33 @@ ADL <- R6::R6Class("ADL",
                      FVarTests = NULL,
                      FCoef = NULL,
                      FConfusion = NULL,
+                     FY = NULL,
+                     FEigen = NULL,
+                     FCoords = NULL,
+
+                     # Axes discriminants (analyse factorielle discriminante) :
+                     # vecteurs propres de W^-1 B, normes pour que la variance
+                     # intra-classe sur chaque axe vaille 1 (comme MASS::lda).
+                     # B = sum n_k (mu_k - xbar)(mu_k - xbar)' / (K - 1).
+                     discriminant_axes = function(M, g, W, mu, n_k) {
+                       K <- length(n_k)
+                       d <- min(ncol(M), K - 1)                  # nombre d'axes
+                       xbar <- colMeans(M)
+                       ecarts <- sweep(mu, 2, xbar) * sqrt(n_k)
+                       B <- crossprod(ecarts) / (K - 1)
+                       # W = R'R : on diagonalise la matrice symetrique R'^-1 B R^-1
+                       R_inv <- backsolve(chol(W), diag(ncol(W)))
+                       e <- eigen(crossprod(R_inv, B %*% R_inv), symmetric = TRUE)
+                       axes <- R_inv %*% e$vectors[, seq_len(d), drop = FALSE]
+                       noms <- paste0("LD", seq_len(d))
+                       coords <- sweep(M, 2, xbar) %*% axes
+                       # signe fixe : centre de la premiere classe du cote negatif
+                       signe <- ifelse(colMeans(coords[g == 1, , drop = FALSE]) > 0, -1, 1)
+                       coords <- sweep(coords, 2, signe, `*`)
+                       dimnames(coords) <- list(rownames(M), noms)
+                       list(eigenvalues = stats::setNames(e$values[seq_len(d)], noms),
+                            coordinates = coords)
+                     },
 
                      # Erreur levee quand on tente de modifier une propriete
                      read_only = function(nom) {
