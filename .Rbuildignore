@@ -4,3 +4,4 @@
 ^graphify-out$
 ^data-raw$
 ^etude_de_cas$
+^adlSISE_.*\.tar\.gz$
