@@ -4,3 +4,14 @@ export(ADL)
 export(Encodeur)
 export(run_app)
 importFrom(R6,R6Class)
+importFrom(grDevices,hcl.colors)
+importFrom(graphics,
+  abline,
+  legend,
+  lines,
+  plot,
+  points,
+  rug,
+  text
+)
+importFrom(utils,modifyList)

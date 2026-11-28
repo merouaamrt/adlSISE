@@ -1,4 +1,7 @@
 #' @importFrom R6 R6Class
+#' @importFrom graphics abline legend lines plot points rug text
+#' @importFrom grDevices hcl.colors
+#' @importFrom utils modifyList
 NULL
 
 #' Predictive Linear Discriminant Analysis
