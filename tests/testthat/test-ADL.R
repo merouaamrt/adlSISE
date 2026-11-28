@@ -30,7 +30,7 @@ test_that("confusion is the read-only training confusion matrix", {
   ref_class <- predict(MASS::lda(X, y), X)$class
   expect_equal(as.vector(m$confusion), as.vector(table(y, ref_class)))
   expect_equal(sum(diag(m$confusion)) / nrow(X), m$score(X, y))
-  expect_error(m$confusion <- NULL)
+  expect_error(m$confusion <- NULL, "lecture seule")
 })
 
 test_that("rows of predict_proba sum to 1", {
@@ -58,4 +58,14 @@ test_that("the 'try backward' advice is only given for forward selection", {
   err <- tryCatch(ADL$new(selection = "backward")$fit(bruit, cl), error = conditionMessage)
   expect_match(err, "Aucune variable n'est significative")
   expect_false(grepl("backward", err))
+})
+
+test_that("assigning a read-only property gives a clear message", {
+  m <- ADL$new()$fit(X, y)
+  proprietes <- c("classes", "priors", "means", "coefficients", "wilks", "variable_tests",
+                  "selected_variables", "selection_history", "confusion")
+  for (p in proprietes) {
+    expect_error(m[[p]] <- 1, paste0("La propriete '", p, "' est en lecture seule"))
+  }
+  expect_equal(m$classes, levels(y))
 })

@@ -418,18 +418,45 @@ ADL <- R6::R6Class("ADL",
                      }
                    ),
 
-                   # Proprietes en lecture seule : sans argument 'value',
-                   # toute affectation (m$priors <- ...) provoque une erreur
+                   # Proprietes en lecture seule : une affectation (m$priors <- ...)
+                   # passe une valeur 'value' et provoque une erreur explicite
                    active = list(
-                     classes = function() private$FClasses,
-                     priors = function() private$FPriors,
-                     means = function() private$FMeans,
-                     coefficients = function() private$FCoef,
-                     wilks = function() private$FWilks,
-                     variable_tests = function() private$FVarTests,
-                     selected_variables = function() private$FSelected,
-                     selection_history = function() private$FSelectionResult$history,
-                     confusion = function() private$FConfusion
+                     classes = function(value) {
+                       if (!missing(value)) private$read_only("classes")
+                       private$FClasses
+                     },
+                     priors = function(value) {
+                       if (!missing(value)) private$read_only("priors")
+                       private$FPriors
+                     },
+                     means = function(value) {
+                       if (!missing(value)) private$read_only("means")
+                       private$FMeans
+                     },
+                     coefficients = function(value) {
+                       if (!missing(value)) private$read_only("coefficients")
+                       private$FCoef
+                     },
+                     wilks = function(value) {
+                       if (!missing(value)) private$read_only("wilks")
+                       private$FWilks
+                     },
+                     variable_tests = function(value) {
+                       if (!missing(value)) private$read_only("variable_tests")
+                       private$FVarTests
+                     },
+                     selected_variables = function(value) {
+                       if (!missing(value)) private$read_only("selected_variables")
+                       private$FSelected
+                     },
+                     selection_history = function(value) {
+                       if (!missing(value)) private$read_only("selection_history")
+                       private$FSelectionResult$history
+                     },
+                     confusion = function(value) {
+                       if (!missing(value)) private$read_only("confusion")
+                       private$FConfusion
+                     }
                    ),
 
                    # Etat interne : options, resultats du fit et calculs
@@ -454,6 +481,11 @@ ADL <- R6::R6Class("ADL",
                      FVarTests = NULL,
                      FCoef = NULL,
                      FConfusion = NULL,
+
+                     # Erreur levee quand on tente de modifier une propriete
+                     read_only = function(nom) {
+                       stop("La propriete '", nom, "' est en lecture seule.", call. = FALSE)
+                     },
 
                      # Probabilites a priori selon l'option choisie au constructeur
                      compute_priors = function(n_k, classes) {
