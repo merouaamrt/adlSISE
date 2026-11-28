@@ -62,7 +62,7 @@ serveur_deploiement <- function(input, output, resultat) {
     f <- input$nouveaux
     tryCatch(
       list(donnees = lire_donnees(f$datapath, f$name, input$sep_n, input$dec_n, TRUE,
-                                  colonnes_min = 1),
+                                  colonnes_min = 1, lignes_min = 1),
            erreur = NULL),
       error = function(e) list(donnees = NULL, erreur = conditionMessage(e)))
   })
