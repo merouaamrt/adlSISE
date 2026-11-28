@@ -119,6 +119,9 @@ test_that("le serveur ajuste le modele sur iris et affiche les resultats", {
     expect_match(output$eval_texte, "significativement")
     expect_match(output$conf_texte$html, "Taux d'erreur")
     expect_false(is.null(output$pert_plot))
+    # axes discriminants
+    expect_false(is.null(output$axes_plot))
+    expect_match(output$axes_table, "LD2")
     # validation croisee
     session$setInputs(plis = 5, graine = 1, lancer_cv = 1)
     expect_null(cv()$erreur)

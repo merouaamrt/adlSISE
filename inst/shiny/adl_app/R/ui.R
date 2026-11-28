@@ -79,6 +79,14 @@ ui_onglet_pertinence <- function() {
            plotOutput("pert_plot", height = "340px"))
 }
 
+ui_onglet_axes <- function() {
+  tabPanel("Axes discriminants", value = "axes",
+           h3("Individus sur les axes discriminants"),
+           p(class = "indice", "Chaque axe est une combinaison linéaire des variables qui sépare au mieux les classes ; le pourcentage indique sa part du pouvoir discriminant. Avec 2 classes, il n'y a qu'un axe : on montre la distribution de chaque classe."),
+           plotOutput("axes_plot", height = "440px"),
+           h3("Valeurs propres"), tableOutput("axes_table"))
+}
+
 ui_onglet_selection <- function() {
   tabPanel("Sélection", value = "selection",
            h3("Historique de la sélection de variables"), uiOutput("select_info"),
@@ -144,7 +152,8 @@ ui_zone_principale <- function() {
 # Liste des onglets, dans l'ordre d'affichage
 ui_liste_onglets <- function() {
   list(ui_onglet_apercu(), ui_onglet_resume(), ui_onglet_evaluation(),
-       ui_onglet_coefficients(), ui_onglet_pertinence(), ui_onglet_selection(),
+       ui_onglet_coefficients(), ui_onglet_pertinence(), ui_onglet_axes(),
+       ui_onglet_selection(),
        ui_onglet_confusion(), ui_onglet_validation(), ui_onglet_illustratives(),
        ui_onglet_deploiement())
 }

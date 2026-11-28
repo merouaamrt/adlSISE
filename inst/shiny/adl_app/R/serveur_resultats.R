@@ -45,6 +45,10 @@ serveur_resultats <- function(output, resultat) {
   output$pert_table <- renderTable(table_pertinence(res()$modele$variable_tests), striped = TRUE)
   output$pert_plot <- renderPlot(graphique_pertinence(res()$modele$variable_tests, res()$alpha))
 
+  # --- Axes discriminants ---
+  output$axes_plot <- renderPlot(res()$modele$plot())
+  output$axes_table <- renderTable(table_valeurs_propres(res()$modele$eigenvalues), striped = TRUE)
+
   # --- Historique de selection ---
   output$select_info <- renderUI({
     r <- res()

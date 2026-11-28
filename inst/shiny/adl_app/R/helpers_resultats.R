@@ -175,3 +175,11 @@ graphique_illustrative <- function(x, y, nom) {
                      fill = grDevices::hcl.colors(nrow(prof), "Blues 3"), title = nom)
   }
 }
+
+# Valeurs propres des axes discriminants et part du pouvoir discriminant
+table_valeurs_propres <- function(valeurs) {
+  part <- 100 * valeurs / sum(valeurs)
+  data.frame(Axe = names(valeurs), `Valeur propre` = fmt_num(valeurs, 4),
+             `Part (%)` = fmt_num(part, 1), `Part cumulée (%)` = fmt_num(cumsum(part), 1),
+             check.names = FALSE)
+}
