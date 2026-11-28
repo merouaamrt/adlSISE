@@ -204,10 +204,12 @@ A demo button loads iris directly, so you can try it without any file.
 ## Performance
 
 All computations are matrix-based, with no loop over observations.
-On 1 million rows and 21 variables, fitting takes about 0.6 seconds and
-prediction about 0.2 seconds. Backward selection uses partial lambdas
-instead of recomputing a determinant for every candidate variable, which
-keeps it fast when there are many columns.
+On 1 million rows and 21 variables, fitting takes about 1.7 seconds
+(including all tests, the confusion matrix and the discriminant axes)
+and prediction about 0.2 seconds. On the same 20 numeric variables,
+fitting is about twice as fast as `MASS::lda`. Backward selection uses
+partial lambdas instead of recomputing a determinant for every candidate
+variable, which keeps it fast when there are many columns.
 
 Results were checked against `MASS::lda` and against the examples of the
 reference book: coefficients, probabilities and tests are identical.
@@ -225,8 +227,8 @@ M2 SISE, Université Lumière Lyon 2.
 - Rakotomalala R., *Pratique de l'Analyse Discriminante Linéaire*,
   version 1.0, Université Lumière Lyon 2, 2020.
 - Venables W. N., Ripley B. D., *Modern Applied Statistics with S*,
-  4th edition, Springer, 2002 (`MASS` package). 
-- Dua D., Graff C.2019, *UCI Machine Learning Repository*, University of
+  4th edition, Springer, 2002 (`MASS` package).
+- Dua D., Graff C., 2019, *UCI Machine Learning Repository*, University of
   California, Irvine.
 
 ## License
